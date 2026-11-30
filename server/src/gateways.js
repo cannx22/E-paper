@@ -310,6 +310,13 @@ function attach(httpServer) {
         });
       } else if (msg.type === 'telemetry') {
         handleTelemetry(conn, msg).catch((err) => console.error('telemetri yazilamadi:', err.message));
+      } else if (msg.type === 'late_result') {
+        // Gonderim surerken baglanti kopmus, gateway sonucu yeniden baglaninca
+        // bildiriyor (fw 2.4+). Kuyruk, tekrar siraya aldigi isi kapatir.
+        events.emit('late_result', conn.id, {
+          serial: String(msg.serial || ''), ok: !!msg.ok,
+          message: String(msg.message || '').slice(0, 1000), crc: Number(msg.crc) >>> 0,
+        });
       }
     });
 

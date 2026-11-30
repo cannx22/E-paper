@@ -102,6 +102,8 @@
     'device.bulk_assign': 'Toplu cihaz atama', 'device.bulk_disable': 'Toplu devre dışı', 'device.bulk_enable': 'Toplu etkinleştirme', 'device.bulk_delete': 'Toplu cihaz silme',
     'inventory.imported': 'Havuza seri no eklendi', 'inventory.allocated': 'Seri no tahsis edildi', 'inventory.unallocated': 'Seri no tahsisi kaldırıldı', 'inventory.deleted': 'Havuzdan seri no silindi',
     'settings.updated': 'Ayarlar güncellendi',
+    'product.created': 'Ürün eklendi', 'product.updated': 'Ürün güncellendi', 'product.deleted': 'Ürün silindi', 'product.imported': 'Toplu ürün aktarımı',
+    'device.product': 'Etiket ürün eşleştirmesi',
     'design.created': 'Tasarım oluşturuldu', 'design.updated': 'Tasarım kaydedildi', 'design.deleted': 'Tasarım silindi', 'design.restored': 'Tasarım sürümü geri yüklendi',
     'screen_model.created': 'Ekran modeli eklendi', 'screen_model.updated': 'Ekran modeli güncellendi',
     'update.batch_cancelled': 'Toplu iş iptal edildi', 'update.batch_retried': 'Toplu iş tekrar denendi', 'update.job_cancelled': 'Güncelleme iptal edildi'
@@ -267,6 +269,7 @@
     var c = me.can;
     var items = [
       { href: '/dashboard', icon: 'ti-layout-dashboard', text: 'Genel Bakış' },
+      c['product.view'] && { href: '/products', icon: 'ti-shopping-cart', text: 'Ürünler', match: /^\/products/ },
       c['label.send'] && { href: '/', icon: 'ti-send', text: 'Etiket Gönder' },
       c['audit.view'] && { href: '/updates', icon: 'ti-list-check', text: 'Güncellemeler', match: /^\/updates/ },
       { href: '/devices', icon: 'ti-tags', text: 'Cihazlar', match: /^\/devices/ },

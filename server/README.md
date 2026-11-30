@@ -167,6 +167,33 @@ Kurallar:
   iptal edilebilir, başarısız olanlar tek tuşla tekrar denenebilir.
 - **Kayıtlı bir cihazın gateway'i değişirse** bekleyen işleri yeni gateway'e geçer.
 
+## Ürünler ve etiket eşleştirme
+
+Fiyatın tek kaynağı **üründür**. Etiket (cihaz) bir ürüne bağlanır; ürün değişince bağlı
+etiketler kendi ekranlarına uygun şablonla yeniden çizilip gönderilir.
+
+- **Ürünler** sayfası: ürün listesi (ad, stok kodu, barkod, fiyat, eski fiyat, birim,
+  kategori, kampanya metni). Ürün bayiye aittir; şubeler aynı listeyi kullanır.
+  Stok kodu ERP / Excel ile eşleşme anahtarıdır (bayi içinde benzersiz, boşsa otomatik).
+- **Etiket bağlama:** ürün penceresinde etiket seri no yazılır / okutulur. Bir etiket tek
+  ürünü gösterir (başka ürüne bağlıysa taşınır). API: `POST /api/devices/:serial/product`
+  `{ productId | code | barcode }`, `{ productId: null }` bağlantıyı kaldırır.
+- **Ekran şablonları:** her ekran modeli için etiketin hangi tasarımla çizileceği seçilir
+  (bayi varsayılanı > merkez varsayılanı > o ekranın ilk hazır şablonu; etikete özel şablon
+  `POST /api/devices/:serial/template`). Başka boyuttaki tasarım seçilirse ölçeklenir.
+  Klasik 2.13" siyah-beyaz etiketler resim modu desteklemediği için alan modunda gider.
+- **Ürün → tasarım alanları:** `{{urun_adi}}`, `{{alt_baslik}}`, `{{fiyat}}`,
+  `{{eski_fiyat}}` (eski fiyat fiyattan büyükse), `{{birim}}`, `{{barkod}}`, `{{alt_kod}}`
+  (stok kodu), `{{kampanya}}`, `{{icerik}}`, `{{isletme}}` (bayi adı).
+- **Değişenleri etiketlere gönder:** etikette görünen bir alanı değişen ürünün etiketleri
+  "bekleyen" olur (`devices.needs_sync`). Tek tuşla (`POST /api/label-sync {pending:true}`)
+  hepsi bir toplu iş olarak kuyruğa girer. Etikette zaten aynı görüntü varsa
+  (`devices.last_image_hash`) ya da aynısı sıradaysa gönderilmez. Son gönderimi başarısız
+  olan bağlı etiketler de bekleyenlere dahildir.
+- **Excel ile aktarma:** `POST /api/products/import {rows:[...]}` stok koduna (yoksa barkoda)
+  göre ekler / günceller. Dış API ve ERP bağlayıcıları aynı biçimi kullanacak.
+- Motor: `src/labelsync.js` (panel, Excel ve ileride API aynı yolu kullanır).
+
 ## Etiket tasarımları
 
 **Tasarımlar** sayfası tasarım kütüphanesidir. Merkezin hazır şablonları tüm bayilere görünür.
@@ -205,12 +232,29 @@ Editörde **Etikete Gönder** ile tasarım cihazlara resim olarak gönderilir.
 - Pencerede cihazlar seçilir ve tasarımdaki dinamik alanlar doldurulur.
 - Önizleme, gönderilecek panel verisinden geri açılarak üretilir. Bu yüzden görülen, etikete
   gidenle birebir aynıdır. Veri boyutu, nRF paket sayısı ve tahmini süre de gösterilir.
-- Ekranı tasarımdan farklı olan, gateway'i atanmamış veya gateway firmware'i 2.3.0'dan eski
-  olan cihazlar seçilemez.
+- Ekranı tasarımdan farklı olan cihaz da seçilebilir: tasarım o cihazın ekranına otomatik
+  ölçeklenerek gönderilir (kayıtlı tasarım değişmez; "Kopyala / başka boyuta" ile aynı
+  ölçekleme). Her cihaza kendi ekran modeline göre çizilmiş görüntü gider.
+- Gateway'i atanmamış veya gateway firmware'i 2.3.0'dan eski olan cihazlar seçilemez.
 - Tek cihaza gönderimde sonuç beklenir. Birden çok cihaza gönderim toplu iş olur ve
   **Güncellemeler** sayfasından izlenir.
 - Cihaz sayfasında **Ekrandaki Son İçerik** kartı etikete giden görüntüyü gösterir. Aynı
   sayfadaki **Tasarım Gönder** son tasarımı açar.
+
+**Etiket Gönder** sayfasında da resim modu vardır:
+
+- **Ekran** listesinden hedef ekran seçilir. Kayıtlı cihaz yazılınca cihazın ekranı otomatik
+  seçilir. "2.13" Siyah/Beyaz · klasik şablonlar" seçiliyken sayfa eski alan modunda çalışır
+  (Standart / Ticket / Basic, Excel ile toplu).
+- Başka bir ekran seçilince o ekranın hazır tasarımları kart olarak listelenir. **Diğer
+  boyutlar da** açılırsa başka boyut için yapılmış tasarımlar da çıkar ve seçilen ekrana
+  ölçeklenir (o ekran için hiç tasarım yoksa kendiliğinden açılır).
+- Formdaki alanlar tasarımın dinamik alanlarına yazılır: İşletme → `{{isletme}}`, Ürün Adı →
+  `{{urun_adi}}`, Alt Başlık → `{{alt_baslik}}`, Fiyat → `{{fiyat}}`, Eski Fiyat →
+  `{{eski_fiyat}}` (İndirim açıksa), Birim → `{{birim}}`, Barkod → `{{barkod}}`, Alt Kod →
+  `{{alt_kod}}`, Kampanya Metni → `{{kampanya}}` (Kampanya açıksa).
+- Önizleme sunucuda panel verisinden üretilir (`POST /api/designs/:id/panel-preview`,
+  `screenModelId` ile hedef ekran). Gönderim `POST /api/designs/:id/send` ile yapılır.
 
 Gönderim akışı: sunucu tasarımı panelin RAM biçimine çevirir (döndürme, 1/2 bit renk kodları),
 RLE ile sıkıştırır ve CRC32 ekler. Gateway bu veriyi anlamadan nRF paketlerine böler. Alıcı
@@ -238,7 +282,7 @@ Gateway'in yereldeki sunucuya bağlanması için kurulum sayfasındaki sunucu ad
 | 2 | E-paper cihaz kaydı (8 haneli seri no, barkod/QR, Excel toplu ekleme), ekran modelleri, `serial` protokolü | ✅ |
 | 2.5 | E-posta ile giriş, bayi açılış sihirbazı, kurum/adres bilgileri, lisans limitleri, zorunlu şifre değişimi, hesap kilidi, merkez destek rolü, profil/oturumlar, seri no havuzu, gateway ve cihaz detay sayfaları, cihaz taşıma, yeni arayüz (Tabler, koyu tema) | ✅ |
 | 3 | Kalıcı güncelleme kuyruğu (offline bekletme, tekrar deneme, toplu güncelleme, durum adımları) | ✅ |
-| 4 | Ürün/içerik yönetimi ve cihaz ↔ ürün eşleştirme | |
+| 4 | Ürün/içerik yönetimi ve cihaz ↔ ürün eşleştirme, ekran başına varsayılan şablon, "değişenleri gönder" motoru, Excel aktarma | ✅ (dış API v1 ve ERP bağlayıcısı sırada) |
 | 5 | Tasarım editörü (tüm ekran boyutları), tasarım kütüphanesi, sürüm geçmişi, dinamik alanlar, sunucuda PNG/bitmap çizimi | ✅ |
 | 6 | Tasarımı etikete resim olarak gönderme: 4 renkli 5.83" panel, panel yönü, RLE + CRC32, gateway resim modu (fw 2.3.0), STM32 referans alıcı kodu | ✅ sunucu + gateway · alıcı entegrasyonu bekliyor |
 | 7 | Zamanlama | |

@@ -135,6 +135,17 @@ async function maintenance() {
         AND (j.expires_at < now() OR EXISTS (SELECT 1 FROM devices d WHERE d.id = j.serial AND d.state = 'disabled'))
       RETURNING id, batch_id, status`,
   );
+  // Ayni cihaza daha yeni bir is varsa eskisi gecersiz. (Yeni is geldiginde
+  // eskisi gonderilmekteyse iptal edilemez; baglanti kopup ya da hata alip
+  // siraya geri donerse burada iptal edilir, iki is birbirini tekrar denemez.)
+  const superseded = await db.query(
+    `UPDATE update_jobs j SET status = 'cancelled', last_message = 'Daha yeni bir güncelleme ile değiştirildi',
+                              finished_at = now(), updated_at = now()
+      WHERE j.status = 'queued'
+        AND EXISTS (SELECT 1 FROM update_jobs n WHERE n.serial = j.serial AND n.id > j.id AND n.status IN ('queued', 'sending', 'received'))
+      RETURNING id, batch_id, status`,
+  );
+  ended.rows.push(...superseded.rows);
   for (const row of ended.rows) notify(row.id, { status: row.status, final: true });
   const batchIds = [...new Set(ended.rows.map((x) => x.batch_id).filter(Boolean))];
   if (batchIds.length) await closeBatches(batchIds);
@@ -182,9 +193,10 @@ async function finishJob(job, status, message, gatewayId) {
                           last_ok_at = CASE WHEN $2 THEN now() ELSE last_ok_at END,
                           last_content = CASE WHEN $2 THEN $4::jsonb ELSE last_content END,
                           design_id = CASE WHEN $2 THEN $5 ELSE design_id END,
-                          last_image_job_id = CASE WHEN $2 AND $6 THEN $7 WHEN $2 THEN NULL ELSE last_image_job_id END
+                          last_image_job_id = CASE WHEN $2 AND $6 THEN $7 WHEN $2 THEN NULL ELSE last_image_job_id END,
+                          last_image_hash = CASE WHEN $2 AND $6 THEN $8 WHEN $2 THEN NULL ELSE last_image_hash END
         WHERE id = $1`,
-      [job.serial, ok, message, JSON.stringify(job.fields), isImage ? job.design_id : null, isImage, job.id],
+      [job.serial, ok, message, JSON.stringify(job.fields), isImage ? job.design_id : null, isImage, job.id, job.image_hash || null],
     );
   }
   const gw = await db.one('SELECT name FROM gateways WHERE id = $1', [gatewayId]);
@@ -243,6 +255,35 @@ async function processJob(job, gatewayId) {
   notify(job.id, { status: 'queued', message: result.message, willRetry: true, retryIn: delay, attempt: job.attempts, maxAttempts: job.max_attempts });
 }
 
+// Baglanti koptugu icin siraya geri alinmis isin sonucu sonradan geldi.
+// Eslesme: ayni gateway + seri no, son 15 dk'da "baglanti koptu" ile siraya
+// donmus is; resim isinde blob basligindaki CRC32 de ayni olmali. Basariliysa
+// is kapatilir (etikete ikinci kez gonderilmez); basarisizsa normal tekrar
+// denemesine birakilir.
+async function onLateResult(gatewayId, r) {
+  if (!r.ok || !/^\d{8}$/.test(r.serial)) return;
+  const job = await db.one(
+    `SELECT * FROM update_jobs
+      WHERE gateway_id = $1 AND serial = $2 AND status = 'queued'
+        AND last_message LIKE 'Gateway bağlantısı koptu%' AND updated_at > now() - interval '15 minutes'
+      ORDER BY id DESC LIMIT 1`,
+    [gatewayId, r.serial],
+  );
+  if (!job) return;
+  if (job.kind === 'image') {
+    if (!job.image || job.image.length < 20 || job.image.readUInt32LE(16) !== r.crc) return;
+  } else if (r.crc) {
+    return;
+  }
+  const claimed = await db.one(
+    `UPDATE update_jobs SET status = 'sending', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING *`,
+    [job.id],
+  );
+  if (!claimed) return;
+  console.log(`[kuyruk] is ${job.id} (${r.serial}): baglanti koptuktan sonra gelen sonuc ile tamamlandi`);
+  await finishJob(claimed, 'success', r.message + ' (sonuç bağlantı yeniden kurulunca bildirildi)', gatewayId);
+}
+
 async function runGateway(gatewayId) {
   if (busy.has(gatewayId) || stopping) return;
   busy.add(gatewayId);
@@ -287,7 +328,10 @@ async function start() {
       WHERE status IN ('sending', 'received')`,
   );
   if (r.rowCount) console.log(`[kuyruk] yarim kalan ${r.rowCount} is tekrar siraya alindi`);
-  hub.events.on('online', (id) => setTimeout(() => runGateway(id).catch(() => {}), 500));
+  // Yeniden baglanan gateway once (varsa) saklanan sonucunu bildirir; dagitim
+  // biraz beklenir ki ayni is ikinci kez gonderilmesin.
+  hub.events.on('online', (id) => setTimeout(() => runGateway(id).catch(() => {}), 1500));
+  hub.events.on('late_result', (id, r) => onLateResult(id, r).catch((err) => console.error('[kuyruk] gec sonuc islenemedi:', err.message)));
   timer = setInterval(tick, TICK_MS);
   timer.unref();
   kick();

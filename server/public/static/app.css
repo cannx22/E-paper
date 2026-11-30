@@ -279,6 +279,21 @@ a { text-underline-offset: 2px; }
 [data-bs-theme="light"] .preview-frame { background: radial-gradient(circle at 30% 20%, #eef1f8, #dfe4ee); }
 #labelCanvas { width: 100%; max-width: 480px; height: auto; image-rendering: pixelated; background: #fff; border-radius: 6px; box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6); }
 .counter.over { color: var(--tblr-red) !important; font-weight: 700; }
+/* Etiket Gonder: tasarim (resim) modu */
+.design-preview-frame { position: relative; min-height: 220px; align-items: center; }
+.design-preview-frame img { max-width: 100%; max-height: 62vh; height: auto; image-rendering: pixelated; background: #fff; border-radius: 6px; box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6); }
+.design-preview-frame img:not([src]) { display: none; }
+.design-preview-frame.loading img { opacity: .45; }
+.design-preview-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; color: var(--tblr-secondary); font-size: .875rem; pointer-events: none; }
+.design-preview-msg:empty { display: none; }
+.design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .6rem; max-height: 330px; overflow-y: auto; padding: 2px; }
+.design-card { border: 1px solid var(--tblr-border-color); border-radius: 10px; padding: .4rem; cursor: pointer; background: var(--tblr-bg-surface); text-align: left; color: inherit; }
+.design-card:hover { border-color: var(--tblr-primary); }
+.design-card.active { border-color: var(--tblr-primary); box-shadow: 0 0 0 2px var(--tblr-primary); }
+.design-card .thumb { height: 96px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 6px; overflow: hidden; }
+.design-card .thumb img { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
+.design-card .nm { font-size: .78rem; font-weight: 600; margin-top: .3rem; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.design-card .md { font-size: .7rem; color: var(--tblr-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bulk-status.ok { color: var(--tblr-green); font-weight: 600; }
 .bulk-status.err { color: var(--tblr-red); font-weight: 600; }
 

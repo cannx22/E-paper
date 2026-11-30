@@ -717,6 +717,7 @@
         [['shrink', 'Küçülterek sığdır'], ['wrap', 'Satır kaydır'], ['none', 'Sabit boyut']].map(function (o) { return '<option value="' + o[0] + '"' + ((el.fit || 'shrink') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
         '<div><label class="form-label">En fazla satır</label><input class="form-control" type="number" min="1" max="30" data-prop="maxLines" data-type="num" value="' + (el.maxLines || 1) + '"></div></div>' +
         '<label class="form-label mt-2">Satır aralığı</label><input type="range" class="form-range" min="0.8" max="2" step="0.05" data-prop="lineHeight" data-type="num" value="' + (el.lineHeight || 1.15) + '">' +
+        '<label class="form-check mt-1 mb-0"><input class="form-check-input" type="checkbox" data-prop="strike"' + (el.strike ? ' checked' : '') + '><span class="form-check-label">Üstü çizili <span class="text-secondary small">(eski fiyat için)</span></span></label>' +
         '<label class="form-label mt-1">Yazı rengi</label>' + swatches('color', el.color || 'black') +
         '<label class="form-label mt-2">Arka plan</label>' + swatches('bg', el.bg || null, true) +
         '<div class="form-hint mt-2">"Küçülterek sığdır": uzun ürün adları kutuya sığana kadar otomatik küçülür.</div>');
@@ -1035,15 +1036,17 @@
     });
     $('sendDevices').innerHTML = list.length ? list.map(function (d) {
       var oldFw = d.gatewayImageReady === false;
-      var ok = sendDeviceOk(d) && d.state !== 'disabled' && d.gatewayId && !oldFw;
-      var why = d.state === 'disabled' ? 'Devre dışı' : !d.gatewayId ? 'Gateway atanmamış' : !sendDeviceOk(d) ? 'Farklı ekran: ' + (d.modelName || '') + (d.modelWidth ? ' (' + d.modelWidth + '×' + d.modelHeight + ')' : '')
+      // Farkli ekranli cihaz da secilebilir: sunucu tasarimi o ekrana olcekler.
+      var ok = d.state !== 'disabled' && d.gatewayId && !oldFw;
+      var why = d.state === 'disabled' ? 'Devre dışı' : !d.gatewayId ? 'Gateway atanmamış'
         : oldFw ? 'Gateway firmware\'i eski (' + d.gatewayFw + '); resim modu için güncellenmeli' : '';
+      var adapt = ok && !sendDeviceOk(d) ? ' · <span class="text-info" title="Tasarım bu cihazın ekranına otomatik ölçeklenerek gönderilir"><i class="ti ti-arrows-diagonal"></i> otomatik uyarlanır</span>' : '';
       return '<label class="dz-send-row' + (ok ? '' : ' off') + '" title="' + e(why) + '">' +
         '<input class="form-check-input" type="checkbox" data-serial="' + e(d.serial) + '"' + (send.picked[d.serial] ? ' checked' : '') + (ok ? '' : ' disabled') + '>' +
         '<div class="flex-fill text-truncate"><div><span class="mono fw-bold">' + e(d.serial) + '</span>' + (d.name ? ' <span class="text-secondary">· ' + e(d.name) + '</span>' : '') + '</div>' +
         '<div class="small text-secondary text-truncate">' + (why ? '<span class="text-warning">' + e(why) + '</span>' :
           '<span class="status-dot ' + (d.gatewayOnline ? 'status-dot-animated bg-green' : 'bg-secondary') + ' me-1"></span>' + e(d.gatewayName || '') +
-          (d.modelId ? ' · <span title="' + e(d.modelName || '') + '">' + e(deviceScreen(d)) + '</span>' : ' · <span class="text-warning">ekran modeli tanımsız</span>')) + '</div></div></label>';
+          (d.modelId ? ' · <span title="' + e(d.modelName || '') + '">' + e(deviceScreen(d)) + '</span>' + adapt : ' · <span class="text-warning">ekran modeli tanımsız</span>')) + '</div></div></label>';
     }).join('') : '<div class="p-3 text-secondary small">' + (send.devices.length ? 'Aramaya uyan cihaz yok.' : 'Kayıtlı cihaz yok. Cihazlar sayfasından ekleyin.') + '</div>';
     var n = Object.keys(send.picked).length;
     $('sendCount').textContent = n ? n + ' cihaz seçili' : 'Cihaz seçin';
@@ -1104,7 +1107,7 @@
       var rank = function (d) { return String(d.modelId) === String(design.screenModelId) ? 0 : !d.modelId ? 1 : 2; };
       send.devices = r.devices.sort(function (a, b) { return rank(a) - rank(b) || String(a.serial).localeCompare(String(b.serial)); });
       var preset = new URLSearchParams(location.search).get('serial');
-      if (preset && send.devices.some(function (d) { return d.serial === preset && sendDeviceOk(d); })) send.picked[preset] = true;
+      if (preset && send.devices.some(function (d) { return d.serial === preset && d.state !== 'disabled' && d.gatewayId; })) send.picked[preset] = true;
       renderSendDevices();
     }).catch(function (err) { $('sendDevices').innerHTML = '<div class="p-3 text-danger small">' + e(err.message) + '</div>'; });
   }

@@ -76,6 +76,20 @@ async function renderPng(doc, data, { scale = 1 } = {}) {
   return big.encode('png');
 }
 
+// Tasarim belgesini hedef ekran modeline uydurur: ayni modelse oldugu gibi,
+// farkliysa "Kopyala / baska boyuta" ile ayni sekilde olceklenir.
+function docForModel(doc, docModelId, model) {
+  if (String(model.id) === String(docModelId)) return doc;
+  const out = DesignRender.scaleDoc(doc, model.width_px, model.height_px, model.colors);
+  out.version = 1;
+  out.width = model.width_px;
+  out.height = model.height_px;
+  out.colors = model.colors;
+  const err = DesignRender.validate(out);
+  if (err) throw new Error(err);
+  return out;
+}
+
 // Resim modu: tasarimi panelin RAM bicimine cevirip gateway'e gidecek blob'u
 // uretir. model: { colors, rotation }. Doner: { blob, stats, hash }
 async function renderPanel(doc, data, model, opts = {}) {
@@ -107,4 +121,4 @@ function blobToPng(blob, model, { scale = 1 } = {}) {
   return big.encode('png');
 }
 
-module.exports = { FONT_FILES, fontRoutes, qrMatrix, renderDoc, renderPng, renderPanel, blobToPng, DesignRender, EPD };
+module.exports = { FONT_FILES, fontRoutes, qrMatrix, renderDoc, renderPng, renderPanel, blobToPng, docForModel, DesignRender, EPD };

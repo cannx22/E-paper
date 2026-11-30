@@ -79,7 +79,7 @@ function updateScreenInfo(d){
   if (legacy){ warn.hidden = true; return; }
   warn.hidden = false;
   warn.innerHTML = '<i class="ti ti-alert-triangle me-1"></i>Bu cihazın ekranı <b>' + escapeHtml(d.modelName || '') + '</b> (' + d.modelWidth + '×' + d.modelHeight + '). ' +
-    'Bu sayfadaki şablonlar 2.13" (' + LEGACY_W + '×' + LEGACY_H + ') ekran içindir. Bu ekrana uygun görüntü için <a href="/designs">Tasarımlar</a> sayfasından bir tasarım seçip <b>Etikete Gönder</b> düğmesini kullanın.';
+    'Klasik şablonlar 2.13" (' + LEGACY_W + '×' + LEGACY_H + ') ekran içindir. Bu ekrana uygun görüntü için yukarıdaki <b>Ekran</b> listesinden cihazın ekranını seçip hazır bir tasarım seçin.';
 }
 
 function updateDeviceInfo(){
@@ -97,6 +97,7 @@ function updateDeviceInfo(){
     gatewaySelect.value = d.gatewayId;
     updateGatewayStatus();
   }
+  syncScreenFromDevice(d);
 }
 serialInput.addEventListener('input', function(){
   serialInput.value = serialInput.value.replace(/\D/g, '').slice(0, 8);
@@ -128,7 +129,8 @@ function encodedLength(s){
 function bindCounter(inputEl, counterEl, max){
   function update(){
     var len = encodedLength(inputEl.value);
-    if (len > max){
+    // Karakter siniri klasik 2.13" paketi icindir; tasarim (resim) modunda kesilmez.
+    if (len > max && screenMode !== 'design'){
       var v = inputEl.value;
       while (encodedLength(v) > max && v.length > 0) v = v.slice(0, -1);
       inputEl.value = v;
@@ -215,7 +217,9 @@ function collectFormValues(){
     oldPrice: document.getElementById('oldPriceInput').value,
     unit: document.getElementById('unitInput').value,
     bottomCode: document.getElementById('bottomCodeInput').value,
-    barcode: document.getElementById('barcodeInput').value
+    barcode: document.getElementById('barcodeInput').value,
+    campaignText: document.getElementById('campaignTextInput').value,
+    unitPrice: document.getElementById('unitPriceInput').value
   };
 }
 // Kayitli urun yuklenirken hedef seri no degistirilmez (urun baska
@@ -232,6 +236,9 @@ function applyFormValues(v){
   document.getElementById('unitInput').value = v.unit || '';
   document.getElementById('bottomCodeInput').value = v.bottomCode || '';
   document.getElementById('barcodeInput').value = v.barcode || '';
+  document.getElementById('campaignTextInput').value = v.campaignText || '';
+  document.getElementById('unitPriceInput').value = v.unitPrice || '';
+  syncDesignSwitches();
   updateBarcodeVisibility();
   scheduleRender();
 }
@@ -578,6 +585,7 @@ document.getElementById('f').addEventListener('submit', function(e){
   e.preventDefault();
   var res = document.getElementById('result');
   var btn = document.getElementById('sendBtn');
+  if (screenMode === 'design') return sendDesign();
   var values = collectFormValues();
   res.hidden = false;
   if (multiTargets){
@@ -805,3 +813,267 @@ var multiTargets = null;
   document.getElementById('sendBtn').innerHTML = '<i class="ti ti-send me-2"></i>' + multiTargets.length + ' Cihaza Gönder';
 })();
 
+
+// ---- Ekran secimi ve tasarim (resim) modu ----
+// "2.13 klasik" secilirse sayfa eskisi gibi alan modunda calisir (cihaz
+// sablonu kendisi cizer). Baska bir ekran secilince hazir tasarimlardan biri
+// secilir; formdaki alanlar tasarimin dinamik alanlarina ({{urun_adi}} vb.)
+// doldurulur, sunucu panel verisini cizer ve resim olarak gonderir. Baska
+// boyut icin yapilmis tasarim secilen ekrana otomatik olceklenir.
+var screenMode = 'legacy';
+var screenSelect = document.getElementById('screenSelect');
+var screenModels = [];
+var designList = null;
+var pickedDesignId = null;
+var designPreviewSeq = 0;
+var designPreviewTimer = null;
+var lastSyncedSerial = null;
+// Formdaki alan -> tasarimdaki dinamik alan (design-render.js FIELDS ile ayni)
+var DESIGN_FIELD_MAP = { business: 'isletme', name: 'urun_adi', subtitle: 'alt_baslik', price: 'fiyat', oldPrice: 'eski_fiyat',
+  unit: 'birim', unitPrice: 'birim_fiyat', barcode: 'barkod', bottomCode: 'alt_kod', campaignText: 'kampanya' };
+
+function isLegacyScreen(m){
+  return !!m && m.colors === 'bw' && Math.max(m.width_px, m.height_px) === LEGACY_W && Math.min(m.width_px, m.height_px) <= 128;
+}
+function selectedModel(){
+  var id = screenSelect.value;
+  return screenModels.filter(function(m){ return String(m.id) === id; })[0] || null;
+}
+function diagText(m){ return m.diagonal_in ? String(Number(m.diagonal_in)).replace('.', ',') + '"' : ''; }
+function screenLabel(m){
+  return (diagText(m) ? diagText(m) + ' ' : '') + (COLOR_NAMES[m.colors] || m.colors) + ' · ' + m.width_px + '×' + m.height_px +
+    (m.width_px < m.height_px ? ' dikey' : '') + ' — ' + m.name;
+}
+
+function loadScreenModels(){
+  return apiRequest('GET', '/api/screen-models').then(function(list){
+    // 2.13" siyah-beyaz iki kez listelenir: klasik sablonlar (alan modu) ve
+    // tasarim (resim modu; etikette yeni alici yazilimi gerekir).
+    screenModels = list;
+    screenSelect.innerHTML = '<option value="">2.13" Siyah/Beyaz · klasik şablonlar</option>' +
+      screenModels.map(function(m){
+        var label = isLegacyScreen(m) ? '2,13" Siyah-Beyaz · tasarım (resim modu, yeni alıcı yazılımı) — ' + m.name : screenLabel(m);
+        return '<option value="' + m.id + '">' + escapeHtml(label) + '</option>';
+      }).join('');
+    lastSyncedSerial = null;
+    updateDeviceInfo();
+  }).catch(function(){});
+}
+
+// Kayitli cihaz secilince ekrani otomatik secilir (her seri no icin bir kez;
+// kullanici sonra elle degistirebilir).
+function syncScreenFromDevice(d){
+  var s = serialInput.value.trim();
+  if (!screenSelect || !screenModels.length || !d || !d.modelId || s === lastSyncedSerial) return;
+  lastSyncedSerial = s;
+  // Klasik 2.13" cihazda varsayilan klasik sablonlar kalir (eski alici yazilimi).
+  var m = screenModels.filter(function(x){ return String(x.id) === String(d.modelId) && !isLegacyScreen(x); })[0];
+  var v = m ? String(m.id) : '';
+  if (screenSelect.value !== v){ screenSelect.value = v; applyScreenMode(); }
+}
+
+function applyScreenMode(){
+  var m = selectedModel();
+  screenMode = m ? 'design' : 'legacy';
+  var design = screenMode === 'design';
+  document.getElementById('legacyTemplate').hidden = design;
+  document.getElementById('designPicker').hidden = !design;
+  document.getElementById('designAllWrap').hidden = !design;
+  document.getElementById('legacyPreview').hidden = design;
+  document.getElementById('designPreview').hidden = !design;
+  document.querySelectorAll('#f .counter').forEach(function(c){ c.hidden = design; });
+  document.getElementById('barcodeWrap').style.display = (design || templateSelect.value !== '4') ? 'block' : 'none';
+  updateCampaignTextVisibility();
+  var badge = document.getElementById('screenBadge');
+  var hint = document.getElementById('screenHint');
+  if (design){
+    badge.className = 'badge bg-green-lt';
+    badge.textContent = (diagText(m) ? diagText(m) + ' · ' : '') + m.width_px + '×' + m.height_px + ' · ' + (COLOR_NAMES[m.colors] || m.colors);
+    badge.title = m.name;
+    hint.textContent = 'Hazır tasarımlardan birini seçin; formdaki bilgiler tasarımın alanlarına yazılır ve resim olarak gönderilir.';
+    loadDesignList().then(renderDesignGrid);
+  } else {
+    hint.textContent = 'Kayıtlı cihaz seçilince cihazın ekranı otomatik seçilir.';
+    updateDeviceInfo();
+    scheduleRender();
+  }
+}
+screenSelect.addEventListener('change', applyScreenMode);
+
+// Klasik 2.13 Sablon listesindeki "Raf Etiketi (yeni)": cihaz cizmez; sayfa
+// 2.13 siyah-beyaz tasarim moduna gecer ve "Raf Fiyat Etiketi 2.13" tasarimini
+// secer (resim modu - etikette yeni alici yazilimi olmali).
+var RAF213_NAME = 'Raf Fiyat Etiketi 2.13';
+templateSelect.addEventListener('change', function(){
+  if (templateSelect.value !== 'raf213') return;
+  templateSelect.value = '1'; // klasik moda donulurse gecerli bir sablon kalsin
+  loadDesignList().then(function(list){
+    var d = list.filter(function(x){ return x.modelCode === 'EPD213-BW' && String(x.name).indexOf(RAF213_NAME) === 0; })[0];
+    var m = screenModels.filter(function(x){ return x.code === 'EPD213-BW'; })[0];
+    if (!d || !m){ App.toast('"' + RAF213_NAME + '" tasarımı bulunamadı (Tasarımlar sayfasında silinmiş olabilir).', 'warning'); scheduleRender(); return; }
+    pickedDesignId = d.id;
+    screenSelect.value = String(m.id);
+    applyScreenMode();
+  });
+});
+
+function loadDesignList(){
+  if (designList) return Promise.resolve(designList);
+  return apiRequest('GET', '/api/designs').then(function(list){ designList = list; return list; })
+    .catch(function(err){
+      document.getElementById('designGrid').innerHTML = '<div class="text-danger small p-2">' + escapeHtml(err.message) + '</div>';
+      return [];
+    });
+}
+
+function designCard(d, same){
+  var src = d.thumbnail || ('/api/designs/' + d.id + '/render.png');
+  var sub = same ? escapeHtml(d.scope === 'global' ? 'Hazır şablon' : 'Bayi tasarımı')
+    : '<i class="ti ti-arrows-diagonal"></i> ' + escapeHtml(d.modelName);
+  return '<button type="button" class="design-card' + (String(d.id) === String(pickedDesignId) ? ' active' : '') + '" data-design="' + d.id + '"' +
+    ' title="' + escapeHtml(d.name + ' · ' + d.modelName) + '">' +
+    '<div class="thumb"><img loading="lazy" src="' + escapeHtml(src) + '" alt=""></div>' +
+    '<div class="nm">' + escapeHtml(d.name) + '</div><div class="md">' + sub + '</div></button>';
+}
+
+function renderDesignGrid(){
+  var m = selectedModel();
+  if (!m || !designList) return;
+  var same = function(d){ return String(d.screenModelId) === String(m.id); };
+  // Bu ekran icin hic tasarim yoksa diger boyutlar kendiliginden acilir.
+  if (!designList.some(same)) document.getElementById('designAll').checked = true;
+  var all = document.getElementById('designAll').checked;
+  var q = document.getElementById('designSearch').value.trim().toLocaleLowerCase('tr');
+  var list = designList.filter(function(d){
+    return (all || same(d)) && (!q || String(d.name).toLocaleLowerCase('tr').indexOf(q) !== -1);
+  }).sort(function(a, b){ return (same(b) ? 1 : 0) - (same(a) ? 1 : 0); });
+  if (pickedDesignId && !list.some(function(d){ return String(d.id) === String(pickedDesignId); })) pickedDesignId = null;
+  if (!pickedDesignId && list.length && same(list[0])) pickedDesignId = list[0].id;
+  var grid = document.getElementById('designGrid');
+  if (!list.length){
+    var others = designList.filter(function(d){ return !same(d); }).length;
+    grid.innerHTML = '<div class="text-secondary small p-2">Bu ekran için tasarım yok.' +
+      (others && !all ? ' <b>Diğer boyutlar da</b> seçeneğini açarak başka boyuttaki bir tasarımı bu ekrana uyarlayabilirsiniz.' : '') +
+      ' Yeni tasarım için <a href="/designs">Tasarımlar</a> sayfası.</div>';
+  } else {
+    grid.innerHTML = list.map(function(d){ return designCard(d, same(d)); }).join('');
+  }
+  scheduleDesignPreview(0);
+}
+document.getElementById('designGrid').addEventListener('click', function(ev){
+  var card = ev.target.closest('[data-design]');
+  if (!card) return;
+  pickedDesignId = card.dataset.design;
+  document.querySelectorAll('#designGrid .design-card').forEach(function(c){ c.classList.toggle('active', c === card); });
+  scheduleDesignPreview(0);
+});
+document.getElementById('designAll').addEventListener('change', renderDesignGrid);
+document.getElementById('designSearch').addEventListener('input', renderDesignGrid);
+
+// Indirim/kampanya anahtarlari klasik moddakilerle esit tutulur (kayitli
+// urunler iki modda da ayni calissin).
+function syncDesignSwitches(){
+  document.getElementById('dDiscountEnabled').checked = document.getElementById('discountEnabled').checked;
+  document.getElementById('dCampaignEnabled').checked = document.getElementById('campaignEnabled').checked;
+  updateCampaignTextVisibility();
+}
+function updateCampaignTextVisibility(){
+  document.getElementById('campaignTextWrap').hidden = !document.getElementById('campaignEnabled').checked;
+}
+[['dDiscountEnabled', 'discountEnabled'], ['dCampaignEnabled', 'campaignEnabled']].forEach(function(p){
+  document.getElementById(p[0]).addEventListener('change', function(){
+    document.getElementById(p[1]).checked = this.checked;
+    updateCampaignTextVisibility();
+    scheduleDesignPreview();
+  });
+  document.getElementById(p[1]).addEventListener('change', syncDesignSwitches);
+});
+
+// Formdan tasarim verisi. Bos alanlar da gonderilir (onizlemede ornek veri cikmasin).
+function designData(){
+  var v = collectFormValues();
+  if (!v.discountEnabled) v.oldPrice = '';
+  if (!v.campaignEnabled) v.campaignText = '';
+  var d = {};
+  Object.keys(DESIGN_FIELD_MAP).forEach(function(k){ d[DESIGN_FIELD_MAP[k]] = v[k] == null ? '' : String(v[k]); });
+  // Formda karsiligi olmayan alan: bos gider (onizlemede ornek metin cikmasin,
+  // etikete giden ile ayni olsun).
+  d.icerik = '';
+  return d;
+}
+
+function fmtBytes(n){ return n >= 1024 ? (Math.round(n / 102.4) / 10).toLocaleString('tr-TR') + ' KB' : n + ' B'; }
+function scheduleDesignPreview(delay){
+  if (screenMode !== 'design') return;
+  clearTimeout(designPreviewTimer);
+  designPreviewTimer = setTimeout(loadDesignPreview, delay == null ? 450 : delay);
+}
+function loadDesignPreview(){
+  var m = selectedModel();
+  var img = document.getElementById('designImg');
+  var msg = document.getElementById('designMsg');
+  var stats = document.getElementById('designStats');
+  if (!m || !pickedDesignId){ img.removeAttribute('src'); msg.textContent = 'Bir tasarım seçin.'; stats.textContent = ''; return; }
+  var my = ++designPreviewSeq;
+  img.parentNode.classList.add('loading');
+  if (!img.getAttribute('src')) msg.textContent = 'Önizleme hazırlanıyor...';
+  apiRequest('POST', '/api/designs/' + pickedDesignId + '/panel-preview', { data: designData(), screenModelId: m.id }).then(function(r){
+    if (my !== designPreviewSeq) return;
+    img.src = r.png;
+    msg.textContent = '';
+    var s = r.stats;
+    stats.innerHTML =
+      (r.scaled ? '<div class="text-info mb-1"><i class="ti ti-arrows-diagonal me-1"></i>Tasarım ' + escapeHtml(r.designModelName) +
+        ' için yapılmış; bu ekrana otomatik ölçeklendi. Yerleşimi beğenmezseniz Tasarımlar → <b>Kopyala / başka boyuta</b> ile kopyalayıp düzenleyin.</div>' : '') +
+      escapeHtml(s.formatName) + ' · ' + fmtBytes(s.rawBytes) + ' → ' + fmtBytes(s.dataBytes) +
+      ' · ' + s.packets.toLocaleString('tr-TR') + ' nRF paketi · ≈ ' + String(s.estSeconds).replace('.', ',') + ' sn aktarım' +
+      (r.rotation ? ' · panele ' + r.rotation + '° döndürülür' : '');
+  }).catch(function(err){
+    if (my !== designPreviewSeq) return;
+    img.removeAttribute('src');
+    msg.textContent = '';
+    stats.innerHTML = '<span class="text-danger">' + escapeHtml(err.message) + '</span>';
+  }).then(function(){ if (my === designPreviewSeq) img.parentNode.classList.remove('loading'); });
+}
+document.getElementById('f').addEventListener('input', function(){ scheduleDesignPreview(); });
+document.getElementById('f').addEventListener('change', function(){ scheduleDesignPreview(); });
+
+function sendDesign(){
+  var res = document.getElementById('result');
+  var btn = document.getElementById('sendBtn');
+  var m = selectedModel();
+  res.hidden = false;
+  if (!pickedDesignId){ res.className = 'alert alert-danger mt-3'; res.textContent = 'Önce bir tasarım seçin.'; return; }
+  var serial = serialInput.value.trim();
+  if (!multiTargets && !isValidSerial(serial)){ res.className = 'alert alert-danger mt-3'; res.textContent = 'Seri numarası 8 haneli olmalı.'; return; }
+  var body = { data: designData(), screenModelId: m.id };
+  var url = '/api/designs/' + pickedDesignId + '/send';
+  App.setBusy(btn, true);
+  if (multiTargets){
+    body.serials = multiTargets;
+    App.apiRequest('POST', url, body).then(function(r){
+      try { sessionStorage.removeItem('epaper-bulk-serials'); } catch (e) {}
+      location.href = '/updates/' + r.batchId;
+    }).catch(function(err){ App.setBusy(btn, false); res.className = 'alert alert-danger mt-3'; res.textContent = err.message; });
+    return;
+  }
+  body.serials = [serial];
+  body.gatewayId = gatewaySelect.value || null;
+  res.className = 'alert alert-info mt-3';
+  res.textContent = 'Gönderiliyor; gateway ve etiketin cevabı bekleniyor (resim aktarımı biraz sürebilir)...';
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(r){
+    return r.text().then(function(t){
+      var msg = t;
+      try { var j = JSON.parse(t); msg = j.error || j.message || t; } catch (e) {}
+      var queued = r.status === 202;
+      res.className = 'alert mt-3 ' + (r.status === 200 ? 'alert-success' : queued ? 'alert-warning' : 'alert-danger');
+      res.innerHTML = '<div>' + escapeHtml(String(msg).replace(/^HATA:\s*/, '')) +
+        (queued || r.headers.get('X-Job-Id') ? ' <a href="/updates?serial=' + encodeURIComponent(serial) + '">Takip et</a>' : '') + '</div>';
+      if (r.ok) loadDevices();
+    });
+  }).catch(function(err){
+    res.className = 'alert alert-danger mt-3'; res.textContent = 'İstek başarısız: ' + err;
+  }).then(function(){ App.setBusy(btn, false); });
+}
+
+loadScreenModels();

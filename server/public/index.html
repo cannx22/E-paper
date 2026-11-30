@@ -62,7 +62,30 @@
           <div class="card mb-3">
             <div class="card-header"><h3 class="card-title"><i class="ti ti-layout me-2 text-secondary"></i>Şablon</h3></div>
             <div class="card-body">
-              <div class="row g-3 align-items-end">
+              <div class="row g-3 mb-3">
+                <div class="col-md-8">
+                  <label class="form-label" for="screenSelect">Ekran</label>
+                  <select class="form-select" id="screenSelect"><option value="">2.13" Siyah/Beyaz · klasik şablonlar</option></select>
+                  <div class="form-hint" id="screenHint">Kayıtlı cihaz seçilince cihazın ekranı otomatik seçilir.</div>
+                </div>
+                <div class="col-md-4 d-flex align-items-end pb-4" id="designAllWrap" hidden>
+                  <label class="form-check form-switch mb-0" title="Başka ekran boyutları için yapılmış tasarımları da göster; seçilen ekrana otomatik ölçeklenir">
+                    <input class="form-check-input" type="checkbox" id="designAll"><span class="form-check-label">Diğer boyutlar da</span>
+                  </label>
+                </div>
+              </div>
+              <div id="designPicker" hidden>
+                <div class="d-flex align-items-center mb-2">
+                  <div class="form-label mb-0">Hazır tasarımlar</div>
+                  <input class="form-control form-control-sm ms-auto" id="designSearch" placeholder="Tasarım ara" style="max-width:200px">
+                </div>
+                <div class="design-grid" id="designGrid"><div class="text-secondary small p-2">Yükleniyor...</div></div>
+                <div class="d-flex flex-wrap gap-3 mt-3">
+                  <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="dDiscountEnabled"><span class="form-check-label">İndirim (eski fiyatı göster)</span></label>
+                  <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="dCampaignEnabled"><span class="form-check-label">Kampanya</span></label>
+                </div>
+              </div>
+              <div class="row g-3 align-items-end" id="legacyTemplate">
                 <div class="col-md-4">
                   <label class="form-label" for="categorySelect">Kategori</label>
                   <select class="form-select" id="categorySelect">
@@ -75,6 +98,7 @@
                   <label class="form-label" for="templateSelect">Şablon</label>
                   <select class="form-select" name="templateID" id="templateSelect">
                     <option value="1">Standart</option><option value="3">Ticket</option><option value="4">Basic</option>
+                    <option value="raf213">Raf Etiketi (yeni) · ₺ ve birim fiyatlı</option>
                   </select>
                 </div>
                 <div class="col-12 col-md-4 d-flex flex-wrap gap-3 pb-2">
@@ -121,6 +145,14 @@
                   <label class="form-label d-flex" for="bottomCodeInput">Alt Kod <span class="ms-auto text-secondary small counter" data-max="14" id="cnt-bottomCode">0/14</span></label>
                   <input class="form-control" name="bottomCode" id="bottomCodeInput" maxlength="28">
                 </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="unitPriceInput">Birim Fiyat</label>
+                  <input class="form-control" name="unitPrice" id="unitPriceInput" maxlength="40" placeholder="1.800,00 TL/KG">
+                </div>
+                <div class="col-12" id="campaignTextWrap" hidden>
+                  <label class="form-label" for="campaignTextInput">Kampanya Metni</label>
+                  <input class="form-control" name="campaignText" id="campaignTextInput" maxlength="60" placeholder="2 AL 1 ÖDE">
+                </div>
                 <div class="col-md-6" id="barcodeWrap">
                   <label class="form-label" for="barcodeInput">Barkod (12 hane)</label>
                   <div class="input-group">
@@ -143,9 +175,16 @@
           <div class="card-header"><h3 class="card-title"><i class="ti ti-eye me-2 text-secondary"></i>Önizleme</h3>
             <div class="card-actions"><span class="badge bg-secondary-lt" id="screenBadge" title="Alan modu şablonları 2.13&quot; ekran içindir">2.13" · 250×122</span></div></div>
           <div class="card-body">
-            <div class="preview-frame"><canvas id="labelCanvas" width="750" height="384"></canvas></div>
-            <div id="screenWarn" class="alert alert-warning mt-2 mb-0 py-2 small" hidden></div>
-            <div class="form-hint mt-2">Önizleme cihazdaki çizimin yaklaşık halidir; yerleşim ve satır kırılmaları aynıdır.</div>
+            <div id="legacyPreview">
+              <div class="preview-frame"><canvas id="labelCanvas" width="750" height="384"></canvas></div>
+              <div id="screenWarn" class="alert alert-warning mt-2 mb-0 py-2 small" hidden></div>
+              <div class="form-hint mt-2">Önizleme cihazdaki çizimin yaklaşık halidir; yerleşim ve satır kırılmaları aynıdır.</div>
+            </div>
+            <div id="designPreview" hidden>
+              <div class="preview-frame design-preview-frame"><img id="designImg" alt="Etikete gidecek görüntü"><div class="design-preview-msg" id="designMsg">Bir tasarım seçin.</div></div>
+              <div class="small text-secondary mt-2" id="designStats"></div>
+              <div class="form-hint mt-2">Önizleme, etikete gidecek panel verisinden üretilir; etikette görünen ile birebir aynıdır.</div>
+            </div>
           </div>
         </div>
       </div>
@@ -154,7 +193,7 @@
     <div class="card mt-3" id="bulk">
       <div class="card-header"><h3 class="card-title"><i class="ti ti-file-spreadsheet me-2 text-secondary"></i>Toplu Güncelleme (Excel)</h3></div>
       <div class="card-body">
-        <p class="text-secondary">Örnek Excel şablonunu indirip doldurun ve yükleyin. Her satır <b>Seri No</b> sütunundaki cihaza gider; kayıtlı cihazlar kendi gateway'lerini kullanır, kayıtlı olmayanlar yukarıda seçili gateway'e gönderilir.</p>
+        <p class="text-secondary"><b>Klasik 2.13" şablonlar içindir.</b> Örnek Excel şablonunu indirip doldurun ve yükleyin. Her satır <b>Seri No</b> sütunundaki cihaza gider; kayıtlı cihazlar kendi gateway'lerini kullanır, kayıtlı olmayanlar yukarıda seçili gateway'e gönderilir.</p>
         <div class="row g-2 align-items-center">
           <div class="col-auto"><button type="button" class="btn" id="downloadTemplateBtn"><i class="ti ti-download me-1"></i>Excel Şablonu</button></div>
           <div class="col"><input type="file" class="form-control" id="excelFileInput" accept=".xlsx,.xls,.csv"></div>

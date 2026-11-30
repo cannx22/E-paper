@@ -246,10 +246,18 @@ function cleanData(raw) {
   return out;
 }
 
-async function renderForSend(d, data) {
-  const model = await loadModel(d.screen_model_id);
+// Tasarim baska bir ekran modeline gidiyorsa belge o ekrana olceklenir
+// ("Kopyala / baska boyuta" ile ayni olcekleme). Kayitli tasarim degismez.
+function docForModel(d, model) {
+  return R.docForModel(d.doc, d.screen_model_id, model);
+}
+
+// model: hedef ekran (bos = tasarimin kendi ekrani).
+async function renderForSend(d, data, model) {
+  const m = model || await loadModel(d.screen_model_id);
   try {
-    return { model, ...(await R.renderPanel(d.doc, data, model)) };
+    const scaled = String(m.id) !== String(d.screen_model_id);
+    return { model: m, scaled, ...(await R.renderPanel(docForModel(d, m), data, m)) };
   } catch (err) {
     fail(400, err.message);
   }
@@ -257,14 +265,18 @@ async function renderForSend(d, data) {
 
 // Etikete gidecek goruntunun onizlemesi + boyut/paket bilgisi. Goruntu,
 // gonderilecek panel verisinden geri acilarak uretilir.
+//   { data, screenModelId? }  screenModelId: hedef ekran (farkliysa olceklenir)
 api.post('/designs/:id/panel-preview', requireView, async (req, res) => {
   const d = await loadDesign(req, false);
-  const data = { ...R.DesignRender.sampleData(), ...cleanData(req.body && req.body.data) };
-  const r = await renderForSend(d, data);
+  const b = req.body || {};
+  const data = { ...R.DesignRender.sampleData(), ...cleanData(b.data) };
+  const targetId = optionalId(b.screenModelId, 'Ekran modeli');
+  const r = await renderForSend(d, data, targetId ? await loadModel(targetId) : null);
   const png = await R.blobToPng(r.blob, r.model);
   res.json({
     png: 'data:image/png;base64,' + Buffer.from(png).toString('base64'),
     stats: r.stats, rotation: r.model.rotation || 0, colors: r.model.colors,
+    scaled: r.scaled, modelName: r.model.name, designModelName: d.model_name,
   });
 });
 
@@ -283,7 +295,10 @@ api.get('/designs/:id/panel-blob', requireView, async (req, res) => {
 });
 
 // Tasarimi cihazlara gonderir.
-//   { serials: ['12345678', ...], data: { fiyat: '...' }, gatewayId?, name? }
+//   { serials: ['12345678', ...], data: { fiyat: '...' }, gatewayId?, name?, screenModelId? }
+// Her cihaza kendi ekran modeline gore cizilmis goruntu gider: cihazin ekrani
+// tasarimdan farkliysa tasarim o ekrana otomatik olceklenir. Ekran modeli
+// tanimsiz cihazlarda screenModelId (yoksa tasarimin ekrani) kullanilir.
 // Tek cihaz: oncelikli gonderim, ilk denemenin sonucu metin olarak doner
 // (/api/send ile ayni). Birden cok cihaz: toplu is ({ batchId, queued, skipped }).
 api.post('/designs/:id/send', auth.requireApi('label.send'), async (req, res) => {
@@ -292,12 +307,12 @@ api.post('/designs/:id/send', auth.requireApi('label.send'), async (req, res) =>
   const serials = [...new Set((Array.isArray(b.serials) ? b.serials : [b.serial]).map(normalizeSerial).filter(Boolean))];
   if (!serials.length) fail(400, 'Gönderilecek cihaz seçilmedi.');
   if (serials.length > IMPORT_MAX_ROWS) fail(400, `Tek seferde en fazla ${IMPORT_MAX_ROWS} cihaza gönderilebilir.`);
+  const fallbackModelId = optionalId(b.screenModelId, 'Ekran modeli') || d.screen_model_id;
 
-  // Cihaz modeli biliniyorsa tasarimin ekran modeliyle ayni olmali.
-  const models = new Map((await db.many(
-    `SELECT dv.id, dv.model_id, m.name AS model_name FROM devices dv LEFT JOIN screen_models m ON m.id = dv.model_id WHERE dv.id = ANY($1)`,
+  const deviceModels = new Map((await db.many(
+    'SELECT dv.id, dv.model_id FROM devices dv WHERE dv.id = ANY($1)',
     [serials],
-  )).map((r) => [r.id, r]));
+  )).map((r) => [r.id, r.model_id]));
   const cache = newCache();
   const valid = [];
   const skipped = [];
@@ -305,11 +320,7 @@ api.post('/designs/:id/send', auth.requireApi('label.send'), async (req, res) =>
     try {
       if (!SERIAL_RE.test(serial)) fail(400, 'Seri numarası 8 haneli olmalı.');
       const target = await resolveTarget(req.user, serial, b.gatewayId, cache);
-      const dm = models.get(serial);
-      if (dm && dm.model_id && String(dm.model_id) !== String(d.screen_model_id)) {
-        fail(400, `Cihazın ekranı (${dm.model_name}) bu tasarımın ekranıyla (${d.model_name}) aynı değil.`);
-      }
-      valid.push(target);
+      valid.push({ target, modelId: String(deviceModels.get(serial) || fallbackModelId) });
     } catch (err) {
       if (!(err instanceof HttpError) || serials.length === 1) throw err;
       skipped.push({ serial, message: err.message.replace(/^HATA:\s*/, '') });
@@ -317,16 +328,23 @@ api.post('/designs/:id/send', auth.requireApi('label.send'), async (req, res) =>
   }
   if (!valid.length) return res.status(400).json({ batchId: null, queued: 0, skipped });
 
+  // Ekran modeli basina bir kez cizilir.
   const data = cleanData(b.data);
-  const r = await renderForSend(d, data);
-  const items = valid.map((t) => ({
-    ...t, fields: { design: d.name, ...data },
-    image: r.blob, imageHash: r.hash, designId: d.id, designVersion: d.version,
-  }));
+  const renders = new Map();
+  for (const v of valid) {
+    if (!renders.has(v.modelId)) renders.set(v.modelId, await renderForSend(d, data, await loadModel(v.modelId)));
+  }
+  const items = valid.map(({ target, modelId }) => {
+    const r = renders.get(modelId);
+    return {
+      ...target, fields: { design: d.name, ...data },
+      image: r.blob, imageHash: r.hash, designId: d.id, designVersion: d.version,
+    };
+  });
   if (serials.length === 1) return sendSingle(res, items[0], req.user, SINGLE_IMAGE_WAIT_MS);
   const name = String(b.name || '').trim().slice(0, 120) || `${d.name} → ${valid.length} cihaz`;
   const out = await createBatch(req.user, items, name, 'bulk');
-  res.json({ ...out, skipped, stats: r.stats });
+  res.json({ ...out, skipped, stats: renders.values().next().value.stats });
 });
 
 // Tarayicidaki onizleme icin QR matrisi (sunucuyla ayni kodlama).

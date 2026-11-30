@@ -26,9 +26,11 @@ function normalizeSerial(v) {
 const SELECT_DEVICE = `
   SELECT dv.*, m.code AS model_code, m.name AS model_name, m.width_px, m.height_px, m.colors AS model_colors, m.diagonal_in AS model_diagonal,
          d.name AS dealer_name, d.active AS dealer_active, b.name AS branch_name,
-         g.name AS gateway_name, g.state AS gateway_state, g.fw_version AS gateway_fw
+         g.name AS gateway_name, g.state AS gateway_state, g.fw_version AS gateway_fw,
+         pr.name AS product_name, pr.code AS product_code
     FROM devices dv
     LEFT JOIN screen_models m ON m.id = dv.model_id
+    LEFT JOIN products pr ON pr.id = dv.product_id
     JOIN dealers d ON d.id = dv.dealer_id
     LEFT JOIN branches b ON b.id = dv.branch_id
     LEFT JOIN gateways g ON g.id = dv.gateway_id`;
@@ -65,6 +67,11 @@ function view(dv) {
     lastContent: dv.last_content,
     designId: dv.design_id,
     lastImageJobId: dv.last_image_job_id,
+    productId: dv.product_id || null,
+    productName: dv.product_name || null,
+    productCode: dv.product_code || null,
+    templateId: dv.template_id || null,
+    needsSync: !!dv.needs_sync,
     createdAt: dv.created_at,
   };
 }

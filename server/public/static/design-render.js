@@ -43,6 +43,7 @@
     { key: 'fiyat', label: 'Fiyat', field: 'price', sample: '189,90' },
     { key: 'eski_fiyat', label: 'Eski fiyat', field: 'oldPrice', sample: '219,90' },
     { key: 'birim', label: 'Birim', field: 'unit', sample: 'TL' },
+    { key: 'birim_fiyat', label: 'Birim fiyat', field: 'unitPrice', sample: '189,90 TL/KG' },
     { key: 'barkod', label: 'Barkod', field: 'barcode', sample: '869000000012' },
     { key: 'alt_kod', label: 'Alt kod', field: 'bottomCode', sample: 'KOD-1042' },
     { key: 'kampanya', label: 'Kampanya metni', field: 'campaignText', sample: '2 AL 1 ÖDE' },
@@ -167,6 +168,11 @@
       // satir kutusu icinde yazi yuksekligini ortala (ascent ~ 0.8 * size)
       var baseline = y0 + i * L.lineHeight + (L.lineHeight - L.size) / 2 + L.size * 0.82;
       ctx.fillText(line, Math.round(x), Math.round(baseline));
+      // Ustu cizili (eski fiyat): cizgi sadece yazi varsa cizilir.
+      if (el.strike && line) {
+        var th = Math.max(2, Math.round(L.size * 0.08));
+        ctx.fillRect(Math.round(x) - 2, Math.round(baseline - L.size * 0.32 - th / 2), Math.round(m.width) + 4, th);
+      }
     });
     ctx.restore();
   }

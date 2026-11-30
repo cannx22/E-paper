@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ürünler</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">Fiyatın tek kaynağı</div><h2 class="page-title"><i class="ti ti-shopping-cart me-2"></i>Ürünler</h2></div>
+    <div class="col-auto ms-auto"><div class="btn-list">
+      <button class="btn" id="tplBtn"><i class="ti ti-layout-grid me-1"></i>Ekran Şablonları</button>
+      <button class="btn" id="importBtn" data-can="product.manage"><i class="ti ti-file-spreadsheet me-1"></i>Excel İçe Aktar</button>
+      <button class="btn btn-primary" id="newBtn" data-can="product.manage"><i class="ti ti-plus me-1"></i>Yeni Ürün</button>
+    </div></div>
+  </div></div></div>
+
+  <div class="page-body"><div class="container-xl">
+    <div class="card mb-3 sync-card" id="syncCard">
+      <div class="card-body d-flex flex-wrap align-items-center gap-3">
+        <span class="avatar bg-blue-lt"><i class="ti ti-refresh"></i></span>
+        <div class="flex-fill min-w-0">
+          <div class="fw-bold" id="syncTitle">Yükleniyor...</div>
+          <div class="small text-secondary" id="syncHint">Ürün fiyatı veya bilgisi değişince bağlı etiketler burada birikir; tek tuşla hepsi güncellenir.</div>
+        </div>
+        <button class="btn btn-primary" id="syncBtn" data-can="label.send" disabled><i class="ti ti-send me-1"></i>Değişenleri Etiketlere Gönder</button>
+      </div>
+      <div class="card-footer small" id="syncResult" hidden></div>
+    </div>
+
+    <div class="card">
+      <div class="card-body border-bottom py-3">
+        <div class="row g-2">
+          <div class="col-md-5"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span><input class="form-control" id="fQ" placeholder="Ürün adı, stok kodu veya barkod"></div></div>
+          <div class="col-md-3"><select class="form-select" id="fCategory"><option value="">Tüm kategoriler</option></select></div>
+          <div class="col-md-4"><select class="form-select" id="fFilter">
+            <option value="">Tüm ürünler</option><option value="pending">Etiketi güncellenmeyi bekleyenler</option><option value="unbound">Etikete bağlı olmayanlar</option></select></div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table table-hover">
+          <thead><tr><th>Ürün</th><th class="text-end">Fiyat</th><th>Birim</th><th>Kategori</th><th>Etiketler</th><th class="w-1"></th></tr></thead>
+          <tbody id="rows"><tr><td colspan="6">Yükleniyor...</td></tr></tbody>
+        </table>
+      </div>
+      <div class="card-footer small text-secondary" id="countInfo"></div>
+    </div>
+  </div></div>
+</div></div>
+
+<!-- Urun duzenleme -->
+<div class="modal modal-blur fade" id="productModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+  <form id="pForm" autocomplete="off">
+    <div class="modal-header"><h5 class="modal-title" id="pTitle">Ürün</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="row g-3">
+        <div class="col-12" id="pDealerWrap" hidden><label class="form-label required">Bayi</label><select class="form-select" name="dealerId" id="pDealer"></select></div>
+        <div class="col-12"><label class="form-label required">Ürün adı</label><input class="form-control form-control-lg" name="name" maxlength="200" required></div>
+        <div class="col-md-4"><label class="form-label">Fiyat</label><input class="form-control" name="price" inputmode="decimal" placeholder="189,90"></div>
+        <div class="col-md-4"><label class="form-label">Eski fiyat</label><input class="form-control" name="oldPrice" inputmode="decimal" placeholder="219,90">
+          <div class="form-hint">Fiyattan büyükse etikette indirim olarak gösterilir.</div></div>
+        <div class="col-md-4"><label class="form-label">Birim</label><input class="form-control" name="unit" maxlength="20" list="unitList" placeholder="TL">
+          <datalist id="unitList"><option value="TL"><option value="TL/KG"><option value="TL/AD"><option value="TL/LT"><option value="KG"><option value="ADET"></datalist></div>
+        <div class="col-md-12"><label class="form-label">Birim fiyat</label><input class="form-control" name="birimFiyat" maxlength="40" placeholder="1.800,00 TL/KG">
+          <div class="form-hint">Etikette zorunlu birim fiyat (kg / litre / adet başına). Tasarımda <code>{{birim_fiyat}}</code>.</div></div>
+        <div class="col-md-6"><label class="form-label">Stok kodu</label><input class="form-control mono" name="code" maxlength="60" placeholder="Boşsa otomatik verilir">
+          <div class="form-hint">ERP / Excel ile eşleşme anahtarı.</div></div>
+        <div class="col-md-6"><label class="form-label">Barkod</label><input class="form-control mono" name="barcode" maxlength="32" inputmode="numeric"></div>
+        <div class="col-md-6"><label class="form-label">Alt başlık</label><input class="form-control" name="subtitle" maxlength="200" placeholder="Yerli üretim"></div>
+        <div class="col-md-6"><label class="form-label">Kategori</label><input class="form-control" name="category" maxlength="60" list="catList"><datalist id="catList"></datalist></div>
+        <div class="col-12"><label class="form-label">Kampanya metni</label><input class="form-control" name="campaignText" maxlength="120" placeholder="Boşsa kampanya gösterilmez (örn. 2 AL 1 ÖDE)"></div>
+      </div>
+      <div id="pDevices" class="mt-4" hidden>
+        <div class="d-flex align-items-center mb-2"><div class="form-label mb-0"><i class="ti ti-tags me-1"></i>Bu ürünü gösteren etiketler</div></div>
+        <div class="list-group list-group-flush border rounded mb-2" id="pDeviceList"></div>
+        <div class="input-group" data-can="product.manage">
+          <span class="input-group-text"><i class="ti ti-barcode"></i></span>
+          <input class="form-control mono" id="pBindSerial" maxlength="8" inputmode="numeric" placeholder="Etiket seri no (8 hane) yazın veya okutun" list="deviceOptions">
+          <button class="btn" type="button" id="pBindBtn"><i class="ti ti-link me-1"></i>Etiketi Bağla</button>
+        </div>
+        <datalist id="deviceOptions"></datalist>
+        <div class="form-hint">Bir etiket aynı anda tek ürünü gösterir; başka ürüne bağlıysa bu ürüne taşınır.</div>
+      </div>
+      <div id="pMsg" class="alert alert-danger mt-3 mb-0" hidden></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost-danger me-auto" id="pDelete" hidden><i class="ti ti-trash me-1"></i>Sil</button>
+      <button type="button" class="btn" data-bs-dismiss="modal">Kapat</button>
+      <button type="submit" class="btn" id="pSave" data-can="product.manage">Kaydet</button>
+      <button type="button" class="btn btn-primary" id="pSaveSend" data-can="product.manage"><i class="ti ti-send me-1"></i>Kaydet ve Etiketlere Gönder</button>
+    </div>
+  </form>
+</div></div></div>
+
+<!-- Ekran sablonlari -->
+<div class="modal modal-blur fade" id="tplModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="ti ti-layout-grid me-2"></i>Ekran Şablonları</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="text-secondary small">Her ekran boyutu için etiketlerin hangi tasarımla çizileceğini seçin. Ürün bilgileri tasarımdaki
+      <code>{{urun_adi}}</code>, <code>{{fiyat}}</code>, <code>{{eski_fiyat}}</code>, <code>{{birim}}</code>, <code>{{barkod}}</code> gibi alanlara yazılır.
+      Başka boyut için yapılmış bir tasarım seçerseniz ekrana otomatik ölçeklenir. Seçim yapılmazsa o ekrana ait ilk hazır şablon kullanılır.</p>
+    <div class="mb-3" id="tplDealerWrap" hidden><label class="form-label">Kimin için</label><select class="form-select" id="tplDealer"></select></div>
+    <div class="table-responsive"><table class="table table-vcenter table-sm">
+      <thead><tr><th>Ekran</th><th class="text-center">Etiket</th><th style="min-width:280px">Şablon</th></tr></thead>
+      <tbody id="tplRows"></tbody>
+    </table></div>
+    <label class="form-check form-switch"><input class="form-check-input" type="checkbox" id="tplAll"><span class="form-check-label">Etiketi olmayan ekranları da göster</span></label>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn" data-bs-dismiss="modal">Kapat</button></div>
+</div></div></div>
+
+<!-- Excel ice aktarma -->
+<div class="modal modal-blur fade" id="importModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="ti ti-file-spreadsheet me-2"></i>Excel ile Ürün Aktar</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="text-secondary">Ürünler <b>Stok Kodu</b>na göre eşleşir (stok kodu boşsa barkoda göre). Var olan ürün güncellenir, olmayan eklenir.
+      Fiyatı değişen ürünlerin etiketleri "güncellenmeyi bekleyen" olur.</p>
+    <div class="mb-3" id="iDealerWrap" hidden><label class="form-label required">Bayi</label><select class="form-select" id="iDealer"></select></div>
+    <div class="row g-2 align-items-center">
+      <div class="col-auto"><button type="button" class="btn" id="iTemplate"><i class="ti ti-download me-1"></i>Örnek Excel</button></div>
+      <div class="col"><input type="file" class="form-control" id="iFile" accept=".xlsx,.xls,.csv"></div>
+    </div>
+    <div id="iPreview" class="mt-3"></div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn" data-bs-dismiss="modal">Kapat</button>
+    <button type="button" class="btn btn-primary" id="iGo" disabled><i class="ti ti-upload me-1"></i>Aktar</button>
+  </div>
+</div></div></div>
+
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/vendor/xlsx/xlsx.full.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/products.js"></script>
+</body>
+</html>

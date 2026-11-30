@@ -188,14 +188,24 @@ api.get('/updates/jobs/:id/image.png', requireView, async (req, res) => {
   const job = await loadJob(req);
   if (job.kind !== 'image') fail(404, 'Bu iş resim modunda değil.');
   const row = await db.one(
-    `SELECT j.image, m.colors, m.rotation FROM update_jobs j
+    `SELECT j.image,
+            m.colors, m.rotation, m.width_px, m.height_px,
+            dm.colors AS d_colors, dm.rotation AS d_rotation, dm.width_px AS d_width, dm.height_px AS d_height
+       FROM update_jobs j
        LEFT JOIN designs ds ON ds.id = j.design_id LEFT JOIN screen_models m ON m.id = ds.screen_model_id
+       LEFT JOIN devices dv ON dv.id = j.serial LEFT JOIN screen_models dm ON dm.id = dv.model_id
       WHERE j.id = $1`, [job.id],
   );
   if (!row || !row.image) fail(404, 'Görüntü verisi yok.');
   const header = R.EPD.parseHeader(row.image);
-  // Tasarim silinmisse yonu/renkleri bilinmez: panel yonunde, formattan tahmin edilen renklerle.
-  const model = row.colors ? row : { colors: header.format === 3 ? 'bwry' : header.format === 2 ? 'bwr' : 'bw', rotation: 0 };
+  // Tasarim baska bir ekrana olceklenerek gonderilmis olabilir: panel boyutu
+  // goruntuyle uyusan model (tasarimin ya da cihazin ekrani) kullanilir.
+  const fits = (colors, rotation, w, h) => colors && (rotation % 180 ? [h, w] : [w, h]).join('x') === `${header.width}x${header.height}`;
+  // Hicbiri uymuyorsa (tasarim silinmis vb.) yonu/renkleri bilinmez: panel yonunde, formattan tahmin edilen renklerle.
+  const model = fits(row.colors, row.rotation, row.width_px, row.height_px) ? { colors: row.colors, rotation: row.rotation }
+    : fits(row.d_colors, row.d_rotation, row.d_width, row.d_height) ? { colors: row.d_colors, rotation: row.d_rotation }
+      : row.colors ? { colors: row.colors, rotation: row.rotation }
+        : { colors: header.format === 3 ? 'bwry' : header.format === 2 ? 'bwr' : 'bw', rotation: 0 };
   const scale = Math.min(Math.max(parseInt(req.query.scale, 10) || 1, 1), 4);
   res.type('image/png').setHeader('Cache-Control', 'private, max-age=86400');
   res.send(await R.blobToPng(row.image, model, { scale }));
