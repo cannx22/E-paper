@@ -567,6 +567,13 @@
     'expirydate': 'expiryDate', 'parti no': 'lotNo', 'hks künye': 'hksTag', 'hks künye no': 'hksTag', 'stok miktarı': 'stockQty', 'stok adet': 'stockQty', 'kampanya': 'campaignText',
     'kampanya metni': 'campaignText', 'içindekiler': 'icerik', 'alerjen': 'allergens', 'aktifmi': 'active', 'aktif': 'active', 'isactive': 'active', 'şube kodu': 'branchCode',
     'subekodu': 'branchCode', 'branchcode': 'branchCode',
+    // ERP disa aktarim sutun adlari (Logo Tiger/Go, Mikro, Netsis)
+    'malzeme kodu': 'code', 'malzeme kodu (kod)': 'code', 'kodu': 'code', 'sto_kod': 'code', 'stok_kodu': 'code',
+    'malzeme açıklaması': 'name', 'malzeme adı': 'name', 'açıklaması': 'name', 'açıklama': 'name', 'sto_isim': 'name', 'stok_adi': 'name', 'stok adi': 'name',
+    'barkodu': 'barcode', 'bar_kodu': 'barcode', 'sto_barkod': 'barcode', 'birimi': 'unit', 'ana birim': 'unit', 'sto_birim1_ad': 'unit', 'olcu_br1': 'unit',
+    'satış fiyatı 1': 'price', 'satis fiyati 1': 'price', 'satış fiyatı (1)': 'price', 'satis_fiat1': 'price', 'sfiyat1': 'price', 'fiyat 1': 'price',
+    'kdv oranı (%)': 'vatRate', 'kdv_orani': 'vatRate', 'fiili stok': 'stockQty', 'gerçek stok': 'stockQty', 'stok_miktari': 'stockQty',
+    'logicalref': 'externalId', 'grup kodu': 'category', 'grup_kodu': 'category',
   };
   var raw = [], headers = [], mapping = {};
   function setStep(n) {
