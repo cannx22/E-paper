@@ -70,6 +70,9 @@ gönder** ile etiketlere gider.
 
 ### 4B. API ile (yarı otomatik; Logo tarafında küçük bir betik/yazılım gerekir)
 
+> Ayrıntılı anlatım, alan listesi ve Logo SQL'den okuyup gönderen hazır PowerShell betiği:
+> [entegrasyon-kilavuzu.md](entegrasyon-kilavuzu.md).
+
 1. Firma yöneticisiyle **API Anahtarları → Yeni**: ad "Logo", izinler: ürün görüntüleme, ürün
    düzenleme, ürün ekleme, fiyat düzenleme. Anahtar (`esl_...`) **bir kez** gösterilir, kaydedin.
 2. Aşağıdaki isteği Windows PowerShell'den deneyin (anahtarı kendi anahtarınızla değiştirin):

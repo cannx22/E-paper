@@ -145,6 +145,8 @@ sadece özeti saklanır.
 - **Yenile (rotasyon):** yeni anahtar üretilir, eskisi anında geçersiz olur.
 - İptal et / etkinleştir / sil. Son kullanım zamanı ve IP listede görünür.
 - Sınır aşılırsa `429` ve `Retry-After` döner. API anahtarı panel sayfalarını açamaz.
+- Logo / Mikro / Netsis ile ürün ve fiyat aktarımı:
+  [entegrasyon-kilavuzu.md](entegrasyon-kilavuzu.md).
 
 ### 2.7 Oturum ve güvenlik
 - **Profilim → Aktif Oturumlar:** cihaz/IP/son işlem; tek tek veya "diğer tüm oturumları kapat".

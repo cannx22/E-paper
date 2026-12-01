@@ -136,3 +136,5 @@ Bu Windows makinede PlatformIO, Docker ve PostgreSQL PATH'te değil (git PATH'te
   C (etiket, gateway, OTA, kroki) bitti. Sırada D tasarımcı, E kampanya/zamanlama, F kuyruk/alarm/
   bildirim/dashboard, G API v1/webhook/entegrasyon/HKS, H raporlar, I mobil PWA, J lisans/ödeme/
   e-Fatura, K süper admin/kurulum/i18n/yedek. Kullanım kılavuzu: [docs/kullanim-kilavuzu.md](docs/kullanim-kilavuzu.md).
+  ERP/API entegrasyon kılavuzu: [docs/entegrasyon-kilavuzu.md](docs/entegrasyon-kilavuzu.md); içindeki istekler
+  `server/test/integration.test.js` ile doğrulanır, API değişince ikisi birlikte güncellenir.
