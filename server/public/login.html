@@ -54,7 +54,7 @@
         </div>
         <button type="submit" class="btn btn-primary btn-lg w-100"><i class="ti ti-login-2 me-2"></i>Giriş Yap</button>
       </form>
-      <div class="text-center text-secondary mt-4 small">Şifrenizi mi unuttunuz? Bayi yöneticinize veya merkeze başvurun.</div>
+      <div class="text-center mt-4 small"><a href="/forgot" id="forgotLink"><i class="ti ti-key me-1"></i>Şifremi unuttum</a></div>
       <div class="text-center mt-3"><a href="#" class="small link-secondary" id="themeLink"><i class="ti ti-contrast-2 me-1"></i>Tema değiştir</a></div>
     </div>
   </section>
@@ -68,7 +68,9 @@ if (err){
   el.textContent = ({
     limit: 'Çok fazla hatalı deneme yapıldı. 15 dakika sonra tekrar deneyin.',
     locked: 'Hesabınız art arda hatalı denemeler nedeniyle 15 dakikalığına kilitlendi. Daha sonra tekrar deneyin veya yöneticinize başvurun.',
-    inactive: 'Hesabınız (veya bayiniz/şubeniz) pasif durumda. Yöneticinize başvurun.'
+    inactive: 'Hesabınız (veya bayiniz/firmanız/şubeniz) pasif durumda. Yöneticinize başvurun.',
+    ip: 'Bu ağdan giriş yapma izniniz yok (IP kısıtlaması). Yöneticinize başvurun.',
+    nologin: 'Bu hesap sadece API erişimi içindir; panele giriş yapamaz.'
   })[err] || 'E-posta veya şifre hatalı.';
   el.hidden = false;
 }

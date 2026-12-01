@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şifremi Unuttum</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="d-flex flex-column">
+<div class="page page-center"><div class="container container-tight py-4">
+  <form class="card card-md" id="form" autocomplete="off"><div class="card-body">
+    <h2 class="card-title text-center mb-3"><i class="ti ti-key me-2"></i>Şifremi unuttum</h2>
+    <p class="text-secondary mb-3">Hesabınızın e-posta adresini girin; şifrenizi yeniden belirlemeniz için bir bağlantı gönderelim (2 saat geçerli).</p>
+    <div class="alert" id="msg" hidden></div>
+    <div class="mb-3"><label class="form-label">E-posta</label><input class="form-control" type="email" name="email" required autofocus></div>
+    <button class="btn btn-primary w-100" id="btn"><i class="ti ti-send me-2"></i>Bağlantı gönder</button>
+  </div></form>
+  <div class="text-center text-secondary mt-3"><a href="/login">Girişe dön</a></div>
+</div></div>
+<script>
+document.getElementById('form').addEventListener('submit', function(e){
+  e.preventDefault();
+  var btn = document.getElementById('btn'), msg = document.getElementById('msg');
+  btn.disabled = true;
+  fetch('/api/auth/forgot', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email: this.email.value }) })
+    .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, t: t}; }); })
+    .then(function(x){
+      msg.className = 'alert ' + (x.ok ? 'alert-success' : 'alert-danger');
+      msg.textContent = x.t.replace(/^HATA:\s*/, '');
+      msg.hidden = false; btn.disabled = false;
+    });
+});
+</script>
+</body>
+</html>

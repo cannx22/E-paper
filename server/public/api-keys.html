@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Anahtarları</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">ERP, POS ve entegrasyonlar için panele giriş yapamayan "API kullanıcıları"</div><h2 class="page-title"><i class="ti ti-key me-2"></i>API Anahtarları</h2></div>
+    <div class="col-auto ms-auto"><button class="btn btn-primary" id="newBtn"><i class="ti ti-plus me-1"></i>Yeni Anahtar</button></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="alert alert-info"><i class="ti ti-info-circle me-1"></i>İstekte <code>Authorization: Bearer esl_…</code> (veya <code>X-API-Key</code>) başlığı gönderin. Anahtar sadece oluşturulurken bir kez gösterilir; kaybederseniz <b>Yenile</b> ile yenisini alın (eskisi anında geçersiz olur).</div>
+    <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+      <thead><tr><th>Ad</th><th>Firma</th><th>Önek</th><th>İzinler</th><th>Şube kısıtı</th><th>Sınır</th><th>Son kullanım</th><th>Durum</th><th class="w-1"></th></tr></thead>
+      <tbody id="body"><tr><td colspan="9" class="text-secondary">Yükleniyor...</td></tr></tbody>
+    </table></div></div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); }, keys = [], tenants = [], branches = [], cat = null;
+function render(){
+  $('body').innerHTML = keys.length ? keys.map(function(k){
+    var expired = k.expiresAt && new Date(k.expiresAt) < new Date();
+    return '<tr><td class="fw-bold">' + e(k.name) + '<div class="small text-secondary">' + e(k.createdBy || '') + ' · ' + App.formatDate(k.createdAt) + '</div></td><td>' + e(k.tenantName || '-') + '</td>' +
+      '<td class="mono">' + e(k.prefix) + '…</td><td><span class="badge bg-blue-lt" title="' + e(k.permissions.join(', ')) + '">' + k.permissions.length + ' izin</span></td>' +
+      '<td>' + (k.branchIds.length ? k.branchIds.length + ' şube' : 'tüm şubeler') + '</td><td>' + k.rateLimit + '/dk</td>' +
+      '<td>' + (k.lastUsedAt ? App.formatRelative(k.lastUsedAt) + '<div class="small text-secondary">' + e(k.lastIp || '') + '</div>' : '<span class="text-secondary">hiç</span>') + '</td>' +
+      '<td>' + (expired ? '<span class="badge bg-red-lt">süresi doldu</span>' : App.activeBadge(k.active, 'Aktif', 'İptal')) + (k.expiresAt && !expired ? '<div class="small text-secondary">' + App.formatDate(k.expiresAt) + '</div>' : '') + '</td>' +
+      '<td><div class="dropdown"><button class="btn btn-sm btn-icon" data-bs-toggle="dropdown"><i class="ti ti-dots-vertical"></i></button><div class="dropdown-menu dropdown-menu-end">' +
+      '<a class="dropdown-item" href="#" data-act="rotate" data-id="' + k.id + '"><i class="ti ti-refresh me-2"></i>Yenile (rotasyon)</a>' +
+      '<a class="dropdown-item" href="#" data-act="toggle" data-id="' + k.id + '"><i class="ti ' + (k.active ? 'ti-ban' : 'ti-check') + ' me-2"></i>' + (k.active ? 'İptal et' : 'Etkinleştir') + '</a>' +
+      '<a class="dropdown-item text-danger" href="#" data-act="delete" data-id="' + k.id + '"><i class="ti ti-trash me-2"></i>Sil</a></div></div></td></tr>';
+  }).join('') : App.emptyRow(9, 'Henüz API anahtarı yok', 'ti-key');
+}
+function load(){ return App.apiRequest('GET', '/api/api-keys').then(function(l){ keys = l; render(); }); }
+$('newBtn').addEventListener('click', function(){
+  var me = currentUser;
+  var apiRole = cat.roles.filter(function(r){ return r.code === 'api_user'; })[0];
+  var perms = cat.permissions.filter(function(p){ return me.can[p.key] && !p.central; });
+  var html = '<div class="row g-3">' +
+    '<div class="col-md-6"><label class="form-label required">Ad</label><input class="form-control" name="name" required placeholder="Logo Tiger entegrasyonu"></div>' +
+    (me.tenantId ? '' : '<div class="col-md-6"><label class="form-label required">Firma</label><select class="form-select" name="tenantId" required></select></div>') +
+    '<div class="col-md-4"><label class="form-label">İstek sınırı (dakikada)</label><input class="form-control" type="number" name="rateLimit" value="600" min="10" max="10000"></div>' +
+    '<div class="col-md-4"><label class="form-label">Bitiş tarihi</label><input class="form-control" type="date" name="expiresAt"><div class="form-hint">Boş = süresiz</div></div>' +
+    '<div class="col-md-4"><label class="form-label">Şube kısıtı</label><select class="form-select" name="branchIds" multiple size="3"></select><div class="form-hint">Seçilmezse tüm şubeler</div></div>' +
+    '<div class="col-12"><label class="form-label">İzinler</label><div class="d-flex flex-wrap gap-3">' + perms.map(function(p){
+      return '<label class="form-check m-0"><input class="form-check-input" type="checkbox" data-perm="' + e(p.key) + '"' + (apiRole.permissions.indexOf(p.key) !== -1 ? ' checked' : '') + '><span class="form-check-label small">' + e(p.module) + ': ' + e(p.label) + '</span></label>';
+    }).join('') + '</div></div></div>';
+  var el = OrgForms.formModal('keyModal', '<i class="ti ti-key me-2"></i>Yeni API Anahtarı', html, 'modal-xl');
+  var f = el.querySelector('form');
+  var fillBranches = function(){
+    var tid = me.tenantId || (f.tenantId && f.tenantId.value);
+    App.fillSelect(f.branchIds, branches.filter(function(b){ return String(b.tenant_id) === String(tid); }), null);
+  };
+  if (f.tenantId) { App.fillSelect(f.tenantId, tenants, 'Firma seçin'); f.tenantId.onchange = fillBranches; }
+  fillBranches();
+  OrgForms.runModal(el, function(d, form){
+    var body = {name: d.name, tenantId: d.tenantId, rateLimit: d.rateLimit, expiresAt: d.expiresAt || null,
+      permissions: Array.prototype.map.call(form.querySelectorAll('[data-perm]:checked'), function(x){ return x.dataset.perm; }),
+      branchIds: Array.prototype.map.call(form.branchIds.selectedOptions, function(o){ return Number(o.value); })};
+    return App.apiRequest('POST', '/api/api-keys', body).then(function(r){
+      r._after = function(){ App.secret('API anahtarı oluşturuldu', [{label: 'Anahtar (bir daha gösterilmeyecek)', value: r.key}]); };
+      return r;
+    });
+  }).then(function(r){ if (r) load(); });
+});
+$('body').addEventListener('click', function(ev){
+  var a = ev.target.closest('[data-act]');
+  if (!a) return;
+  ev.preventDefault();
+  var k = keys.filter(function(x){ return String(x.id) === a.dataset.id; })[0];
+  if (a.dataset.act === 'rotate') return App.confirm(k.name + ' için yeni anahtar üretilsin mi? Eski anahtar anında geçersiz olur; entegrasyonu güncellemeniz gerekir.').then(function(ok){
+    if (ok) App.apiRequest('POST', '/api/api-keys/' + k.id + '/rotate', {}).then(function(r){ App.secret('Yeni anahtar', [{label: 'Anahtar', value: r.key}]); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+  if (a.dataset.act === 'toggle') return App.apiRequest('POST', '/api/api-keys/' + k.id, {active: !k.active}).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  App.confirm(k.name + ' anahtarı silinsin mi?', {danger: true}).then(function(ok){
+    if (ok) App.apiRequest('DELETE', '/api/api-keys/' + k.id).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+App.meReady.then(function(){
+  return Promise.all([App.roles(), App.apiRequest('GET', '/api/tenants'), App.apiRequest('GET', '/api/branches')]).then(function(r){ cat = r[0]; tenants = r[1]; branches = r[2]; return load(); });
+});
+</script>
+</body>
+</html>

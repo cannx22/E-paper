@@ -7,6 +7,11 @@ const DEFAULTS = {
   password_min_length: 8,
   queue_max_attempts: 3,  // basarisiz guncelleme en fazla kac kez denensin
   queue_ttl_hours: 72,    // gonderilemeyen guncelleme kac saat sonra "suresi doldu" olsun
+  require_2fa_admins: false,  // bayi ve merkez yoneticilerinde 2FA zorunlu
+  audit_retention_days: 730,  // islem logu saklama suresi
+  notify_channels: {},        // { email: {host, port, secure, user, pass(sifreli), from}, sms: {...}, ... }
+  feature_flags: {},          // { ozellik: true | [tenantId, ...] }
+  announcement: null,         // { text, level, until }
 };
 
 let cache = null;

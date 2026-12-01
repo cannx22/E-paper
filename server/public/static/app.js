@@ -45,6 +45,7 @@
         if (!r.ok) {
           var msg = typeof data === 'string' ? data : 'HATA';
           if (r.status === 403 && msg.indexOf('sifrenizi degistirmelisiniz') !== -1) location.href = '/change-password';
+          if (r.status === 403 && msg.indexOf('iki adimli dogrulamayi kurmalisiniz') !== -1) location.href = '/setup-2fa';
           throw new Error(msg.replace(/^HATA:\s*/, ''));
         }
         return data;
@@ -83,8 +84,15 @@
 
   // ---------- Etiketler ----------
   var STATUS_LABELS = { pending: 'Beklemede', registered: 'Kayıtlı', awaiting: 'Bağlantı Bekleniyor', active: 'Aktif', offline: 'Offline', error: 'Hata', disabled: 'Devre Dışı' };
-  var ROLE_LABELS = { super_admin: 'Merkezi Yönetici', support: 'Merkez Destek', dealer_admin: 'Bayi Yöneticisi', branch_admin: 'Şube Yöneticisi', operator: 'Operatör' };
-  var ROLE_COLORS = { super_admin: 'purple', support: 'indigo', dealer_admin: 'blue', branch_admin: 'cyan', operator: 'secondary' };
+  var ROLE_LABELS = {
+    super_admin: 'Süper Admin', support: 'Merkez Destek', dealer_admin: 'Bayi Yöneticisi', dealer_technician: 'Bayi Teknisyeni',
+    tenant_admin: 'Firma Yöneticisi', price_manager: 'Fiyat / Kategori Yöneticisi', branch_admin: 'Şube Müdürü', operator: 'Reyon Personeli',
+    auditor: 'Salt Okunur / Denetçi', api_user: 'API Kullanıcısı'
+  };
+  var ROLE_COLORS = {
+    super_admin: 'purple', support: 'indigo', dealer_admin: 'blue', dealer_technician: 'azure', tenant_admin: 'teal',
+    price_manager: 'orange', branch_admin: 'cyan', operator: 'secondary', auditor: 'lime', api_user: 'gray'
+  };
   var AUDIT_LABELS = {
     'label.send': 'Etiket gönderimi', 'user.login': 'Giriş', 'user.login_failed': 'Hatalı giriş', 'user.locked': 'Hesap kilitlendi',
     'user.created': 'Kullanıcı eklendi', 'user.updated': 'Kullanıcı güncellendi', 'user.deleted': 'Kullanıcı silindi',
@@ -106,7 +114,21 @@
     'device.product': 'Etiket ürün eşleştirmesi',
     'design.created': 'Tasarım oluşturuldu', 'design.updated': 'Tasarım kaydedildi', 'design.deleted': 'Tasarım silindi', 'design.restored': 'Tasarım sürümü geri yüklendi',
     'screen_model.created': 'Ekran modeli eklendi', 'screen_model.updated': 'Ekran modeli güncellendi',
-    'update.batch_cancelled': 'Toplu iş iptal edildi', 'update.batch_retried': 'Toplu iş tekrar denendi', 'update.job_cancelled': 'Güncelleme iptal edildi'
+    'update.batch_cancelled': 'Toplu iş iptal edildi', 'update.batch_retried': 'Toplu iş tekrar denendi', 'update.job_cancelled': 'Güncelleme iptal edildi',
+    'tenant.created': 'Firma açıldı', 'tenant.updated': 'Firma güncellendi', 'tenant.deleted': 'Firma silindi',
+    'tenant.activated': 'Firma aktif edildi', 'tenant.deactivated': 'Firma pasif edildi',
+    'tenant.support_access_granted': 'Destek erişimine onay verildi', 'tenant.support_access_revoked': 'Destek erişimi onayı kaldırıldı',
+    'region.created': 'Bölge eklendi', 'region.updated': 'Bölge güncellendi', 'region.deleted': 'Bölge silindi',
+    'zone.created': 'Reyon/raf eklendi', 'zone.deleted': 'Reyon/raf silindi',
+    'role.created': 'Özel rol oluşturuldu', 'role.updated': 'Özel rol güncellendi', 'role.deleted': 'Özel rol silindi',
+    'apikey.created': 'API anahtarı oluşturuldu', 'apikey.updated': 'API anahtarı güncellendi', 'apikey.revoked': 'API anahtarı iptal edildi',
+    'apikey.enabled': 'API anahtarı etkinleştirildi', 'apikey.rotated': 'API anahtarı yenilendi', 'apikey.deleted': 'API anahtarı silindi',
+    'impersonation.started': 'Müşteri olarak giriş başladı', 'impersonation.stopped': 'Müşteri olarak giriş bitti',
+    'user.2fa_enabled': '2FA açıldı', 'user.2fa_disabled': '2FA kapatıldı', 'user.2fa_failed': 'Hatalı 2FA kodu', 'user.2fa_reset': '2FA sıfırlandı',
+    'user.2fa_recovery_used': 'Kurtarma kodu kullanıldı', 'user.invited': 'Davet gönderildi', 'user.invite_accepted': 'Davet kabul edildi',
+    'user.password_reset_requested': 'Şifre sıfırlama istendi', 'user.password_reset_done': 'Şifre sıfırlama tamamlandı',
+    'device.template': 'Etikete özel şablon', 'device.bulk_unbind': 'Toplu eşleşme kaldırma', 'device.bulk_move': 'Toplu şubeye taşıma',
+    'design.default_set': 'Ekran varsayılan şablonu'
   };
   var JOB_STATUS = {
     queued: ['Bekliyor', 'yellow', 'ti-clock'], sending: ['Gönderiliyor', 'blue', 'ti-loader-2'], received: ['Gateway aldı', 'cyan', 'ti-router'],
@@ -128,9 +150,36 @@
   function statusBadge(status, label) {
     return '<span class="badge st st-' + escapeHtml(status) + '"><span class="status-dot"></span>' + escapeHtml(label || STATUS_LABELS[status] || status) + '</span>';
   }
-  function roleBadge(role) {
-    return '<span class="badge bg-' + (ROLE_COLORS[role] || 'secondary') + '-lt">' + escapeHtml(ROLE_LABELS[role] || role) + '</span>';
+  // label: sunucudan gelen rol adi (ozel roller icin), yoksa sabit tablodan.
+  function roleBadge(role, label) {
+    var custom = /^c_\d+$/.test(role || '');
+    return '<span class="badge bg-' + (ROLE_COLORS[role] || (custom ? 'pink' : 'secondary')) + '-lt">' + (custom ? '<i class="ti ti-adjustments me-1"></i>' : '') +
+      escapeHtml(label || ROLE_LABELS[role] || role) + '</span>';
   }
+  // Rol ve izin katalogu (/api/roles) - sayfa basina bir kez yuklenir.
+  var rolesPromise = null;
+  function roles() {
+    if (!rolesPromise) rolesPromise = apiRequest('GET', '/api/roles');
+    return rolesPromise;
+  }
+  function isCentral(me) { return (me || window.currentUser || {}).level === 'central'; }
+  // Firma + sube birlesik secim listesi: "t:<id>" firma geneli, "b:<id>" sube.
+  function placementOptions(tenants, branches, dealerId) {
+    var out = [];
+    (tenants || []).filter(function (t) { return !dealerId || String(t.dealer_id) === String(dealerId); }).forEach(function (t) {
+      out.push({ id: 't:' + t.id, name: t.name + ' (firma geneli)' });
+      (branches || []).filter(function (b) { return String(b.tenant_id) === String(t.id); }).forEach(function (b) {
+        out.push({ id: 'b:' + b.id, name: t.name + ' / ' + b.name });
+      });
+    });
+    return out;
+  }
+  function parsePlacement(v) {
+    var m = /^([tb]):(\d+)$/.exec(String(v || ''));
+    if (!m) return { tenantId: null, branchId: null };
+    return m[1] === 't' ? { tenantId: Number(m[2]), branchId: null } : { tenantId: undefined, branchId: Number(m[2]) };
+  }
+  function placementValue(tenantId, branchId) { return branchId ? 'b:' + branchId : tenantId ? 't:' + tenantId : ''; }
   function activeBadge(active, onText, offText) {
     return active ? '<span class="badge bg-green-lt">' + (onText || 'Aktif') + '</span>' : '<span class="badge bg-secondary-lt">' + (offText || 'Pasif') + '</span>';
   }
@@ -262,9 +311,16 @@
     try { localStorage.setItem('epaper-theme', t); } catch (e) {}
     document.querySelectorAll('[data-theme-toggle] .ti').forEach(function (i) { i.className = 'ti ' + (t === 'dark' ? 'ti-sun' : 'ti-moon'); });
   }
-  function toggleTheme() { setTheme(document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark'); }
+  function toggleTheme() {
+    var t = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+    setTheme(t);
+    apiRequest('POST', '/api/me', { theme: t }).catch(function () {});
+  }
 
   // ---------- Sol menu + ust bar ----------
+  // Menu: sonraki fazlarin sayfalari (kampanya, rapor, alarm, entegrasyon,
+  // lisans...) da buraya eklenir; her ogeyi izni olan gorur.
+  var EXTRA_MENU = [];
   function menuItems(me) {
     var c = me.can;
     var items = [
@@ -272,19 +328,61 @@
       c['product.view'] && { href: '/products', icon: 'ti-shopping-cart', text: 'Ürünler', match: /^\/products/ },
       c['label.send'] && { href: '/', icon: 'ti-send', text: 'Etiket Gönder' },
       c['audit.view'] && { href: '/updates', icon: 'ti-list-check', text: 'Güncellemeler', match: /^\/updates/ },
-      { href: '/devices', icon: 'ti-tags', text: 'Cihazlar', match: /^\/devices/ },
-      { href: '/gateways', icon: 'ti-router', text: 'Gateway\'ler', match: /^\/gateways/ },
-      c['design.view'] && { href: '/designs', icon: 'ti-palette', text: 'Tasarımlar', match: /^\/designs/ },
+      c['device.view'] && { href: '/devices', icon: 'ti-tags', text: 'Etiketler', match: /^\/devices/ },
+      c['gateway.view'] && { href: '/gateways', icon: 'ti-router', text: 'Gateway\'ler', match: /^\/gateways/ },
+      c['design.view'] && { href: '/designs', icon: 'ti-palette', text: 'Şablonlar', match: /^\/designs/ }
+    ];
+    EXTRA_MENU.forEach(function (x) { if (!x.perm || c[x.perm]) items.push(x); });
+    items.push(
       { section: 'Yönetim' },
       c['dealer.view'] && { href: '/dealers', icon: 'ti-building-store', text: 'Bayiler', match: /^\/dealers/ },
-      !c['dealer.view'] && me.dealerId && c['branch.view'] && { href: '/dealers/' + me.dealerId, icon: 'ti-building-store', text: 'Bayi Bilgilerim', match: /^\/dealers/ },
-      c['branch.view'] && { href: '/branches', icon: 'ti-building', text: 'Şubeler' },
+      !c['dealer.view'] && me.dealerId && !me.tenantId && c['branch.view'] && { href: '/dealers/' + me.dealerId, icon: 'ti-building-store', text: 'Bayi Bilgilerim', match: /^\/dealers/ },
+      c['tenant.view'] && !me.tenantId && { href: '/tenants', icon: 'ti-building-skyscraper', text: 'Firmalar (Müşteriler)', match: /^\/tenants/ },
+      me.tenantId && c['branch.view'] && { href: '/tenants/' + me.tenantId, icon: 'ti-building-skyscraper', text: 'Firma Bilgilerim', match: /^\/tenants/ },
+      c['branch.view'] && { href: '/branches', icon: 'ti-building', text: 'Şubeler', match: /^\/branches/ },
       c['user.view'] && { href: '/users', icon: 'ti-users', text: 'Kullanıcılar' },
+      c['user.view'] && { href: '/roles', icon: 'ti-shield-lock', text: 'Roller ve İzinler' },
+      c['integration.manage'] && { href: '/api-keys', icon: 'ti-key', text: 'API Anahtarları' },
       c['inventory.manage'] && { href: '/inventory', icon: 'ti-barcode', text: 'Seri No Havuzu' },
       c['audit.view'] && { href: '/history', icon: 'ti-history', text: 'İşlem Geçmişi' },
       c['settings.manage'] && { href: '/settings', icon: 'ti-settings', text: 'Sistem Ayarları' }
-    ];
+    );
     return items.filter(Boolean);
+  }
+
+  // Ust seritler: musteri olarak giris (impersonation), sistem duyurusu.
+  function renderBanners(me) {
+    var wrap = document.querySelector('.page-wrapper');
+    if (!wrap) return;
+    var html = '';
+    if (me.impersonator) {
+      html += '<div class="alert alert-warning m-0 rounded-0 d-flex align-items-center gap-2 py-2"><i class="ti ti-user-share fs-2"></i>' +
+        '<div class="flex-fill"><b>' + escapeHtml(me.impersonator.name) + '</b> olarak destek için <b>' + escapeHtml(me.displayName) + '</b> (' + escapeHtml(me.tenantName || '') + ') hesabını görüntülüyorsunuz. Tüm işlemler kaydediliyor.</div>' +
+        '<button class="btn btn-sm btn-warning" id="impStop"><i class="ti ti-logout me-1"></i>Kendi hesabıma dön</button></div>';
+    }
+    if (me.announcement && me.announcement.text && !(me.announcement.until && new Date(me.announcement.until) < new Date())) {
+      var lvl = { info: 'info', warning: 'warning', danger: 'danger', success: 'success' }[me.announcement.level] || 'info';
+      html += '<div class="alert alert-' + lvl + ' m-0 rounded-0 py-2"><i class="ti ti-speakerphone me-2"></i>' + escapeHtml(me.announcement.text) + '</div>';
+    }
+    if (!html) return;
+    var div = document.createElement('div');
+    div.innerHTML = html;
+    wrap.insertBefore(div, wrap.firstChild);
+    var stop = $('impStop');
+    if (stop) stop.onclick = function () {
+      apiRequest('POST', '/api/impersonation/stop').then(function () { location.href = '/tenants'; }).catch(function (e) { toast(e.message, 'danger'); });
+    };
+  }
+
+  // Bildirim zili (panel ici bildirimler: alarmlar, davet, rapor vb.)
+  function openNotifications() {
+    apiRequest('GET', '/api/me/notifications').then(function (list) {
+      var html = list.length ? '<div class="list-group list-group-flush">' + list.map(function (n) {
+        return '<a class="list-group-item list-group-item-action' + (n.read_at ? '' : ' fw-bold') + '" href="' + escapeHtml(n.link || '#') + '">' +
+          '<div>' + escapeHtml(n.title) + '</div><div class="small text-secondary">' + escapeHtml(n.body || '') + ' · ' + formatRelative(n.created_at) + '</div></a>';
+      }).join('') + '</div>' : '<div class="text-secondary">Bildirim yok.</div>';
+      dialog({ title: 'Bildirimler', html: html, okText: 'Tümünü okundu say', onOk: function () { return apiRequest('POST', '/api/me/notifications/read', {}).then(function () { document.querySelectorAll('[data-notif-count]').forEach(function (x) { x.hidden = true; }); return true; }); } });
+    });
   }
 
   function renderShell(me) {
@@ -297,7 +395,10 @@
       return '<li class="nav-item"><a class="nav-link' + (active ? ' active' : '') + '" href="' + it.href + '">' +
         '<span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ' + it.icon + '"></i></span><span class="nav-link-title">' + escapeHtml(it.text) + '</span></a></li>';
     }).join('');
-    var scope = me.branchName ? me.dealerName + ' / ' + me.branchName : (me.dealerName ? me.dealerName + ' (tüm şubeler)' : 'Merkez');
+    var scope = !me.dealerName ? 'Merkez'
+      : !me.tenantName ? me.dealerName + ' (bayi)'
+        : me.branchName ? me.tenantName + ' / ' + me.branchName
+          : me.branchRoles && me.branchRoles.length ? me.tenantName + ' (' + me.branchRoles.length + ' şube)' : me.tenantName + ' (tüm şubeler)';
     var initials = (me.displayName || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function (s) { return s[0].toUpperCase(); }).join('');
     var themeIcon = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'ti-sun' : 'ti-moon';
 
@@ -321,6 +422,8 @@
       '<div class="sidebar-user d-none d-lg-block"><div class="d-flex align-items-center gap-2">' +
       '<span class="avatar avatar-sm">' + escapeHtml(initials) + '</span>' +
       '<div class="min-w-0 flex-fill"><div class="name text-truncate">' + escapeHtml(me.displayName) + '</div><div class="role text-truncate">' + escapeHtml(me.roleLabel) + '</div></div>' +
+      '<a href="#" class="btn btn-icon btn-sm position-relative" data-notifications title="Bildirimler"><i class="ti ti-bell"></i>' +
+      '<span class="badge bg-red badge-notification badge-pill" data-notif-count' + (me.unreadNotifications ? '' : ' hidden') + '>' + (me.unreadNotifications || '') + '</span></a>' +
       '<a href="#" class="btn btn-icon btn-sm" data-theme-toggle title="Koyu / açık tema"><i class="ti ' + themeIcon + '"></i></a>' +
       '<div class="dropdown dropup"><a href="#" class="btn btn-icon btn-sm" data-bs-toggle="dropdown" title="Hesap"><i class="ti ti-dots-vertical"></i></a>' +
       '<div class="dropdown-menu dropdown-menu-end">' +
@@ -333,6 +436,10 @@
     document.querySelectorAll('[data-theme-toggle]').forEach(function (a) {
       a.addEventListener('click', function (e) { e.preventDefault(); toggleTheme(); });
     });
+    document.querySelectorAll('[data-notifications]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); openNotifications(); });
+    });
+    renderBanners(me);
     document.title = document.title.replace(/·.*$/, '').trim() + ' · ' + (me.companyName || 'E-Paper');
   }
 
@@ -361,7 +468,8 @@
     escapeHtml: escapeHtml, formatDate: formatDate, formatRelative: formatRelative, formatDuration: formatDuration,
     apiRequest: apiRequest, fillSelect: fillSelect, formData: formData, fillForm: fillForm, qs: qs,
     STATUS_LABELS: STATUS_LABELS, ROLE_LABELS: ROLE_LABELS, AUDIT_LABELS: AUDIT_LABELS, JOB_STATUS: JOB_STATUS,
-    jobBadge: jobBadge, batchProgress: batchProgress,
+    jobBadge: jobBadge, batchProgress: batchProgress, roles: roles, isCentral: isCentral, EXTRA_MENU: EXTRA_MENU,
+    placementOptions: placementOptions, parsePlacement: parsePlacement, placementValue: placementValue,
     statusBadge: statusBadge, roleBadge: roleBadge, activeBadge: activeBadge, emptyRow: emptyRow,
     toast: toast, dialog: dialog, confirm: confirmDialog, prompt: promptDialog, secret: secretDialog, copyText: copyText,
     showModal: showModal, hideModal: hideModal, setBusy: setBusy, showMsg: showMsg, hideMsg: hideMsg,

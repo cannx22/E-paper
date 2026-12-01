@@ -80,9 +80,9 @@ function stable(o) {
 }
 
 const DEVICE_SELECT = `
-  SELECT dv.id, dv.name, dv.state, dv.dealer_id, dv.branch_id, dv.gateway_id, dv.model_id, dv.product_id, dv.template_id,
+  SELECT dv.id, dv.name, dv.state, dv.dealer_id, dv.tenant_id, dv.branch_id, dv.gateway_id, dv.model_id, dv.product_id, dv.template_id,
          dv.needs_sync, dv.last_update_ok, dv.last_content, dv.last_image_hash,
-         d.name AS dealer_name,
+         coalesce(tn.name, d.name) AS dealer_name,
          m.id AS m_id, m.name AS m_name, m.width_px, m.height_px, m.colors, m.rotation,
          p.id AS p_id, p.code, p.barcode, p.name AS p_name, p.subtitle, p.unit, p.price, p.old_price,
          p.campaign_text, p.extra, p.active AS p_active,
@@ -92,6 +92,7 @@ const DEVICE_SELECT = `
            ORDER BY j.id DESC LIMIT 1) AS pending_fields
     FROM devices dv
     JOIN dealers d ON d.id = dv.dealer_id
+    LEFT JOIN tenants tn ON tn.id = dv.tenant_id
     LEFT JOIN screen_models m ON m.id = dv.model_id
     LEFT JOIN products p ON p.id = dv.product_id`;
 
@@ -121,25 +122,27 @@ function templateResolver() {
   async function loadDesign(id) {
     if (!designCache.has(id)) {
       designCache.set(id, await db.one(
-        `SELECT ds.id, ds.name, ds.doc, ds.version, ds.screen_model_id, ds.dealer_id
+        `SELECT ds.id, ds.name, ds.doc, ds.version, ds.screen_model_id, ds.dealer_id, ds.tenant_id
            FROM designs ds WHERE ds.id = $1 AND NOT ds.archived`, [id]));
     }
     return designCache.get(id);
   }
   // explicitOnly: sadece etikete ozel ya da Ekran Sablonlari'nda secilmis
   // tasarim (klasik 2.13 ekranlari "ilk hazir sablon"a kendiliginden gecmez).
-  async function defaultFor(dealerId, modelId, explicitOnly) {
-    const key = dealerId + ':' + modelId + ':' + (explicitOnly ? 1 : 0);
+  async function defaultFor(dealerId, tenantId, modelId, explicitOnly) {
+    const key = dealerId + ':' + tenantId + ':' + modelId + ':' + (explicitOnly ? 1 : 0);
     if (!defaults.has(key)) {
       const row = await db.one(
         `SELECT design_id FROM (
-           SELECT t.design_id, 0 AS rank FROM screen_model_templates t WHERE t.dealer_id = $1 AND t.model_id = $2
-           UNION ALL SELECT t.design_id, 1 FROM screen_model_templates t WHERE t.dealer_id IS NULL AND t.model_id = $2
-           UNION ALL SELECT ds.id, 2 FROM designs ds
-                      WHERE NOT $3 AND ds.screen_model_id = $2 AND NOT ds.archived AND (ds.dealer_id IS NULL OR ds.dealer_id = $1)
+           SELECT t.design_id, 0 AS rank FROM screen_model_templates t WHERE $2::bigint IS NOT NULL AND t.tenant_id = $2 AND t.model_id = $3
+           UNION ALL SELECT t.design_id, 1 FROM screen_model_templates t WHERE t.dealer_id = $1 AND t.tenant_id IS NULL AND t.model_id = $3
+           UNION ALL SELECT t.design_id, 2 FROM screen_model_templates t WHERE t.dealer_id IS NULL AND t.tenant_id IS NULL AND t.model_id = $3
+           UNION ALL SELECT ds.id, 3 FROM designs ds
+                      WHERE NOT $4 AND ds.screen_model_id = $3 AND NOT ds.archived
+                        AND (ds.dealer_id IS NULL OR (ds.dealer_id = $1 AND (ds.tenant_id IS NULL OR ds.tenant_id = $2)))
          ) x JOIN designs dd ON dd.id = x.design_id AND NOT dd.archived
          ORDER BY x.rank, x.design_id LIMIT 1`,
-        [dealerId, modelId, !!explicitOnly],
+        [dealerId, tenantId || null, modelId, !!explicitOnly],
       );
       defaults.set(key, row ? row.design_id : null);
     }
@@ -148,9 +151,9 @@ function templateResolver() {
   return async (dv, explicitOnly) => {
     if (dv.template_id) {
       const d = await loadDesign(dv.template_id);
-      if (d && (d.dealer_id === null || d.dealer_id === dv.dealer_id)) return d;
+      if (d && (d.dealer_id === null || (d.dealer_id === dv.dealer_id && (d.tenant_id === null || d.tenant_id === dv.tenant_id)))) return d;
     }
-    const id = await defaultFor(dv.dealer_id, dv.model_id, explicitOnly);
+    const id = await defaultFor(dv.dealer_id, dv.tenant_id, dv.model_id, explicitOnly);
     return id ? loadDesign(id) : null;
   };
 }

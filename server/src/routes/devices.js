@@ -9,12 +9,15 @@ const auth = require('../auth');
 const audit = require('../audit');
 const hub = require('../gateways');
 const settings = require('../settings');
-const { inScope, scopeSql } = require('../permissions');
+const P = require('../permissions');
+const { inScope, scopeSql } = P;
 const { fail, optionalId } = require('./util');
 
 const api = express.Router();
 const requireView = auth.requireApi('device.view');
-const requireManage = auth.requireApi('device.manage');
+const requireCreate = auth.requireApi('device.create');
+const requireEdit = auth.requireApi('device.edit');
+const requireDelete = auth.requireApi('device.delete');
 
 const SERIAL_RE = /^\d{8}$/;
 const IMPORT_MAX_ROWS = 5000;
@@ -25,12 +28,14 @@ function normalizeSerial(v) {
 
 const SELECT_DEVICE = `
   SELECT dv.*, m.code AS model_code, m.name AS model_name, m.width_px, m.height_px, m.colors AS model_colors, m.diagonal_in AS model_diagonal,
-         d.name AS dealer_name, d.active AS dealer_active, b.name AS branch_name,
+         d.name AS dealer_name, d.active AS dealer_active, b.name AS branch_name, t.name AS tenant_name,
          g.name AS gateway_name, g.state AS gateway_state, g.fw_version AS gateway_fw,
-         pr.name AS product_name, pr.code AS product_code
+         pr.name AS product_name, pr.code AS product_code, z.name AS zone_name
     FROM devices dv
     LEFT JOIN screen_models m ON m.id = dv.model_id
     LEFT JOIN products pr ON pr.id = dv.product_id
+    LEFT JOIN tenants t ON t.id = dv.tenant_id
+    LEFT JOIN zones z ON z.id = dv.zone_id
     JOIN dealers d ON d.id = dv.dealer_id
     LEFT JOIN branches b ON b.id = dv.branch_id
     LEFT JOIN gateways g ON g.id = dv.gateway_id`;
@@ -49,6 +54,10 @@ function view(dv) {
     modelDiagonal: dv.model_diagonal != null ? Number(dv.model_diagonal) : null,
     dealerId: dv.dealer_id,
     dealerName: dv.dealer_name,
+    tenantId: dv.tenant_id,
+    tenantName: dv.tenant_name || null,
+    zoneId: dv.zone_id || null,
+    zoneName: dv.zone_name || null,
     branchId: dv.branch_id,
     branchName: dv.branch_name,
     gatewayId: dv.gateway_id,
@@ -81,7 +90,7 @@ function view(dv) {
 //   - Havuzda baska bayiye tahsisli numara her zaman reddedilir.
 //   - "Seri no havuzu zorunlu" ayari aciksa havuzda olmayan numara reddedilir.
 //   - Bayinin max_devices limiti asilmaz (limit dolduktan sonraki satirlar reddedilir).
-async function checkInventoryAndQuota(serials, dealerId) {
+async function checkInventoryAndQuota(serials, dealerId, tenantId) {
   const errors = {};
   const models = {};
   const required = !!(await settings.get('inventory_required'));
@@ -106,21 +115,34 @@ async function checkInventoryAndQuota(serials, dealerId) {
       else remaining--;
     }
   }
+  if (tenantId) {
+    const t = await db.one('SELECT max_devices, (SELECT count(*)::int FROM devices WHERE tenant_id = $1) AS used FROM tenants WHERE id = $1', [tenantId]);
+    if (t && t.max_devices != null) {
+      let remaining = t.max_devices - t.used;
+      for (const s of serials) {
+        if (errors[s]) continue;
+        if (remaining <= 0) errors[s] = `Firmanın etiket limiti dolu (${t.max_devices})`;
+        else remaining--;
+      }
+    }
+  }
   return { errors, models };
 }
 
 // Eklenen cihazlarin havuz kayitlarini bayiye tahsis et.
-async function allocateInventory(client, serials, dealerId) {
+async function allocateInventory(client, serials, dealerId, tenantId) {
   await client.query('UPDATE device_inventory SET dealer_id = $2 WHERE serial = ANY($1) AND dealer_id IS NULL', [serials, dealerId]);
+  await client.query('UPDATE device_inventory SET tenant_id = $2 WHERE serial = ANY($1)', [serials, tenantId || null]);
 }
 
 async function loadDevice(serial) {
   return db.one(`${SELECT_DEVICE} WHERE dv.id = $1`, [normalizeSerial(serial)]);
 }
 
-async function loadScopedDevice(req) {
+async function loadScopedDevice(req, action) {
   const dv = await loadDevice(req.params.serial);
   if (!dv || !inScope(req.user, dv)) fail(404, 'Cihaz bulunamadi.');
+  if (action && !P.canAt(req.user, action, dv.branch_id)) fail(403, 'Bu etiketin subesinde bu islem icin yetkiniz yok.');
   return dv;
 }
 
@@ -128,17 +150,20 @@ async function loadScopedDevice(req) {
 //   - bayi: merkez icin istekten (veya gateway'in bayisinden), digerleri icin kendi bayisi
 //   - gateway: ayni bayide, kullanicinin kapsaminda ve bayiye atanmis olmali
 //   - sube: sube kullanicisi icin kendi subesi; verilmezse gateway'in subesi
+//   - firma: firma kullanicisinda kendi firmasi; istekte verildiyse o; yoksa
+//     gateway'in veya subenin firmasi; hicbiri yoksa bayi stogu (firmasiz)
+//   - raf/konum (zone): subeye ait olmali
 async function resolvePlacement(user, input, current = {}) {
   let gateway = null;
   const gatewayId = input.gatewayId !== undefined ? (input.gatewayId || null) : current.gateway_id || null;
   if (gatewayId) {
-    gateway = await db.one('SELECT id, dealer_id, branch_id, state FROM gateways WHERE id = $1', [String(gatewayId).toUpperCase()]);
+    gateway = await db.one('SELECT id, dealer_id, tenant_id, branch_id, state FROM gateways WHERE id = $1', [String(gatewayId).toUpperCase()]);
     if (!gateway || !inScope(user, gateway)) fail(400, 'Secilen gateway bulunamadi.');
     if (!gateway.dealer_id) fail(400, 'Secilen gateway henuz bir bayiye atanmamis.');
   }
 
   let dealerId;
-  if (user.role === 'super_admin') {
+  if (P.isCentral(user)) {
     dealerId = input.dealerId !== undefined ? optionalId(input.dealerId, 'Bayi') : current.dealer_id;
     if (!dealerId && gateway) dealerId = gateway.dealer_id;
     if (!dealerId) fail(400, 'Bayi secilmeli.');
@@ -155,11 +180,29 @@ async function resolvePlacement(user, input, current = {}) {
   else if (input.branchId !== undefined) branchId = optionalId(input.branchId, 'Sube');
   else if (gatewayChanged) branchId = gateway.branch_id;
   else if (current.dealer_id === dealerId) branchId = current.branch_id || null;
+  let branch = null;
   if (branchId) {
-    const b = await db.one('SELECT id FROM branches WHERE id = $1 AND dealer_id = $2', [branchId, dealerId]);
-    if (!b) fail(400, 'Secilen sube bu bayiye ait degil.');
+    branch = await db.one('SELECT id, tenant_id FROM branches WHERE id = $1 AND dealer_id = $2', [branchId, dealerId]);
+    if (!branch) fail(400, 'Secilen sube bu bayiye ait degil.');
+    const allowed = P.allowedBranches(user);
+    if (allowed && !allowed.includes(Number(branchId))) fail(403, 'Bu subeye etiket ekleyemezsiniz.');
   }
-  return { dealerId, branchId, gatewayId: gateway ? gateway.id : null };
+
+  let tenantId;
+  if (user.tenant_id) tenantId = user.tenant_id;
+  else if (input.tenantId !== undefined) tenantId = optionalId(input.tenantId, 'Firma');
+  else tenantId = (branch && branch.tenant_id) || (gateway && gateway.tenant_id) || (current.dealer_id === dealerId ? current.tenant_id : null) || null;
+  if (tenantId && !(await db.one('SELECT id FROM tenants WHERE id = $1 AND dealer_id = $2', [tenantId, dealerId]))) fail(400, 'Secilen firma bu bayiye ait degil.');
+  if (branch && Number(branch.tenant_id) !== Number(tenantId)) fail(400, 'Secilen sube bu firmaya ait degil.');
+  if (gateway && gateway.tenant_id && Number(gateway.tenant_id) !== Number(tenantId)) fail(400, 'Gateway baska bir firmaya atanmis.');
+  if (gateway && !gateway.tenant_id && tenantId) fail(400, 'Gateway henuz bir firmaya atanmamis (Gateway\'ler → Ata).');
+
+  let zoneId = input.zoneId !== undefined ? optionalId(input.zoneId, 'Konum') : (branchId === current.branch_id ? current.zone_id || null : null);
+  if (zoneId) {
+    if (!branchId) fail(400, 'Raf konumu icin once sube secilmeli.');
+    if (!(await db.one('SELECT id FROM zones WHERE id = $1 AND branch_id = $2', [zoneId, branchId]))) fail(400, 'Secilen konum bu subeye ait degil.');
+  }
+  return { dealerId, tenantId, branchId, zoneId, gatewayId: gateway ? gateway.id : null };
 }
 
 async function resolveModelId(v) {
@@ -246,6 +289,16 @@ api.get('/devices', requireView, async (req, res) => {
     params.push(dealerId);
     conds.push(`dv.dealer_id = $${params.length}`);
   }
+  const tenantId = optionalId(req.query.tenantId, 'Firma');
+  if (tenantId) { params.push(tenantId); conds.push(`dv.tenant_id = $${params.length}`); }
+  const zoneId = optionalId(req.query.zoneId, 'Konum');
+  if (zoneId) {
+    // Secilen konum ve alt konumlari
+    params.push(zoneId);
+    conds.push(`dv.zone_id IN (WITH RECURSIVE zz AS (SELECT id FROM zones WHERE id = $${params.length} UNION ALL SELECT z.id FROM zones z JOIN zz ON z.parent_id = zz.id) SELECT id FROM zz)`);
+  }
+  if (req.query.state === 'active' || req.query.state === 'disabled') { params.push(req.query.state); conds.push(`dv.state = $${params.length}`); }
+  if (req.query.unbound === '1') conds.push('dv.product_id IS NULL');
   if (req.query.q) {
     params.push('%' + String(req.query.q).trim().toLowerCase() + '%');
     conds.push(`(dv.id LIKE $${params.length} OR lower(coalesce(dv.name, '')) LIKE $${params.length})`);
@@ -271,31 +324,31 @@ api.get('/devices/:serial', requireView, async (req, res) => {
 });
 
 // Tek cihaz ekleme (elle, barkod okuyucu veya kamera ile okunan seri no).
-api.post('/devices', requireManage, async (req, res) => {
+api.post('/devices', requireCreate, async (req, res) => {
   const serial = normalizeSerial(req.body.serial);
   if (!SERIAL_RE.test(serial)) fail(400, 'Seri numarasi 8 haneli olmali.');
   if (await db.one('SELECT id FROM devices WHERE id = $1', [serial])) fail(400, `${serial} seri numarali cihaz zaten kayitli.`);
   const place = await resolvePlacement(req.user, req.body);
-  const check = await checkInventoryAndQuota([serial], place.dealerId);
+  const check = await checkInventoryAndQuota([serial], place.dealerId, place.tenantId);
   if (check.errors[serial]) fail(400, `${serial}: ${check.errors[serial]}.`);
   const modelId = (await resolveModelId(req.body.modelId)) || check.models[serial] || null;
   const name = String(req.body.name || '').trim().slice(0, 80) || null;
   await db.tx(async (c) => {
     await c.query(
-      `INSERT INTO devices (id, name, model_id, dealer_id, branch_id, gateway_id, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [serial, name, modelId, place.dealerId, place.branchId, place.gatewayId, String(req.body.notes || '').slice(0, 500) || null],
+      `INSERT INTO devices (id, name, model_id, dealer_id, tenant_id, branch_id, zone_id, gateway_id, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [serial, name, modelId, place.dealerId, place.tenantId, place.branchId, place.zoneId, place.gatewayId, String(req.body.notes || '').slice(0, 500) || null],
     );
-    await allocateInventory(c, [serial], place.dealerId);
+    await allocateInventory(c, [serial], place.dealerId, place.tenantId);
   });
-  await audit.log(req.user, 'device.created', { entityType: 'device', entityId: serial, dealerId: place.dealerId, branchId: place.branchId, message: name });
+  await audit.log(req.user, 'device.created', { entityType: 'device', entityId: serial, dealerId: place.dealerId, tenantId: place.tenantId, branchId: place.branchId, message: name });
   res.json(view(await loadDevice(serial)));
 });
 
 // Toplu ekleme. rows: [{serial, name, model, gateway, branch}] - model kodu/adi,
 // gateway kimligi/adi ve sube adi metin olarak gelebilir. defaults: tum
 // satirlara uygulanacak gateway/sube/model/bayi. dryRun: sadece kontrol raporu.
-api.post('/devices/import', requireManage, async (req, res) => {
+api.post('/devices/import', requireCreate, async (req, res) => {
   const user = req.user;
   const rows = Array.isArray(req.body.rows) ? req.body.rows : [];
   const defaults = req.body.defaults || {};
@@ -305,14 +358,15 @@ api.post('/devices/import', requireManage, async (req, res) => {
 
   // Varsayilan yerlesim (tum satirlar icin ortak) bir kez dogrulanir.
   const base = await resolvePlacement(user, {
-    dealerId: defaults.dealerId, branchId: defaults.branchId || undefined, gatewayId: defaults.gatewayId || null,
+    dealerId: defaults.dealerId, tenantId: defaults.tenantId || undefined, branchId: defaults.branchId || undefined, gatewayId: defaults.gatewayId || null,
   });
   const defaultModelId = await resolveModelId(defaults.modelId);
 
-  // Satirlardaki metin degerlerini cozmek icin bayinin gateway/sube/modelleri.
-  const scopedGateways = (await db.many('SELECT id, name, dealer_id, branch_id FROM gateways WHERE dealer_id = $1', [base.dealerId]))
+  // Satirlardaki metin degerlerini cozmek icin firmanin gateway/sube/modelleri.
+  const scopedGateways = (await db.many('SELECT id, name, dealer_id, tenant_id, branch_id FROM gateways WHERE dealer_id = $1 AND tenant_id IS NOT DISTINCT FROM $2', [base.dealerId, base.tenantId]))
     .filter((g) => inScope(user, g));
-  const branches = await db.many('SELECT id, name FROM branches WHERE dealer_id = $1', [base.dealerId]);
+  const branches = (await db.many('SELECT id, name, dealer_id, tenant_id, id AS branch_id FROM branches WHERE dealer_id = $1 AND tenant_id IS NOT DISTINCT FROM $2', [base.dealerId, base.tenantId]))
+    .filter((b) => inScope(user, b));
   const models = await db.many('SELECT id, code, name FROM screen_models WHERE active');
   const lower = (s) => String(s || '').trim().toLocaleLowerCase('tr');
 
@@ -358,7 +412,7 @@ api.post('/devices/import', requireManage, async (req, res) => {
   // Havuz ve limit kontrolu: sadece diger kontrollerden gecen satirlar icin,
   // dosyadaki sirayla (limit dolunca sonraki satirlar reddedilir).
   const candidates = report.filter((r) => r.ok);
-  const check = await checkInventoryAndQuota(candidates.map((r) => r.serial), base.dealerId);
+  const check = await checkInventoryAndQuota(candidates.map((r) => r.serial), base.dealerId, base.tenantId);
   for (const r of candidates) {
     if (check.errors[r.serial]) { r.ok = false; r.message = check.errors[r.serial]; continue; }
     if (!r.modelId && check.models[r.serial]) r.modelId = check.models[r.serial];
@@ -370,14 +424,14 @@ api.post('/devices/import', requireManage, async (req, res) => {
     await db.tx(async (c) => {
       for (const r of valid) {
         await c.query(
-          `INSERT INTO devices (id, name, model_id, dealer_id, branch_id, gateway_id) VALUES ($1, $2, $3, $4, $5, $6)`,
-          [r.serial, r.name, r.modelId, base.dealerId, r.branchId, r.gatewayId],
+          `INSERT INTO devices (id, name, model_id, dealer_id, tenant_id, branch_id, gateway_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [r.serial, r.name, r.modelId, base.dealerId, base.tenantId, r.branchId, r.gatewayId],
         );
       }
-      await allocateInventory(c, valid.map((r) => r.serial), base.dealerId);
+      await allocateInventory(c, valid.map((r) => r.serial), base.dealerId, base.tenantId);
     });
     await audit.log(user, 'device.imported', {
-      entityType: 'device', dealerId: base.dealerId, branchId: user.branch_id || null,
+      entityType: 'device', dealerId: base.dealerId, tenantId: base.tenantId, branchId: user.branch_id || null,
       message: `${valid.length} cihaz eklendi, ${report.length - valid.length} satir atlandi`,
       details: { added: valid.map((r) => r.serial).slice(0, 1000) },
     });
@@ -393,9 +447,14 @@ api.post('/devices/import', requireManage, async (req, res) => {
   });
 });
 
-api.post('/devices/:serial', requireManage, async (req, res) => {
-  const dv = await loadScopedDevice(req);
+api.post('/devices/:serial', requireEdit, async (req, res) => {
+  const dv = await loadScopedDevice(req, 'device.edit');
   const place = await resolvePlacement(req.user, req.body, dv);
+  const tenantChanged = place.tenantId !== dv.tenant_id;
+  if (tenantChanged && place.tenantId) {
+    const t = await db.one('SELECT max_devices, (SELECT count(*)::int FROM devices WHERE tenant_id = $1) AS used FROM tenants WHERE id = $1', [place.tenantId]);
+    if (t && t.max_devices != null && t.used >= t.max_devices) fail(400, `Hedef firmanın etiket limiti dolu (${t.max_devices}).`);
+  }
   const modelId = req.body.modelId !== undefined ? await resolveModelId(req.body.modelId) : dv.model_id;
   const name = req.body.name !== undefined ? (String(req.body.name).trim().slice(0, 80) || null) : dv.name;
   const state = req.body.state === 'disabled' || req.body.state === 'active' ? req.body.state : dv.state;
@@ -408,16 +467,18 @@ api.post('/devices/:serial', requireManage, async (req, res) => {
   }
   await db.tx(async (c) => {
     await c.query(
-      `UPDATE devices SET name = $2, model_id = $3, dealer_id = $4, branch_id = $5, gateway_id = $6, state = $7, notes = $8 WHERE id = $1`,
-      [dv.id, name, modelId, place.dealerId, place.branchId, place.gatewayId, state, notes],
+      `UPDATE devices SET name = $2, model_id = $3, dealer_id = $4, branch_id = $5, gateway_id = $6, state = $7, notes = $8, tenant_id = $9, zone_id = $10,
+                          product_id = CASE WHEN $11 THEN NULL ELSE product_id END
+        WHERE id = $1`,
+      [dv.id, name, modelId, place.dealerId, place.branchId, place.gatewayId, state, notes, place.tenantId, place.zoneId, tenantChanged],
     );
-    if (dealerChanged) await c.query('UPDATE device_inventory SET dealer_id = $2 WHERE serial = $1', [dv.id, place.dealerId]);
+    if (dealerChanged || tenantChanged) await c.query('UPDATE device_inventory SET dealer_id = $2, tenant_id = $3 WHERE serial = $1', [dv.id, place.dealerId, place.tenantId]);
   });
   await audit.log(req.user, 'device.updated', {
-    entityType: 'device', entityId: dv.id, dealerId: place.dealerId, branchId: place.branchId,
+    entityType: 'device', entityId: dv.id, dealerId: place.dealerId, tenantId: place.tenantId, branchId: place.branchId,
     details: {
-      before: { name: dv.name, gateway: dv.gateway_id, branch: dv.branch_id, model: dv.model_id, state: dv.state },
-      after: { name, gateway: place.gatewayId, branch: place.branchId, model: modelId, state },
+      before: { name: dv.name, gateway: dv.gateway_id, tenant: dv.tenant_id, branch: dv.branch_id, zone: dv.zone_id, model: dv.model_id, state: dv.state },
+      after: { name, gateway: place.gatewayId, tenant: place.tenantId, branch: place.branchId, zone: place.zoneId, model: modelId, state },
     },
   });
   res.json(view(await loadDevice(dv.id)));
@@ -425,40 +486,53 @@ api.post('/devices/:serial', requireManage, async (req, res) => {
 
 // Toplu islem: secilen cihazlari gateway/subeye ata, devre disi birak,
 // etkinlestir veya sil. Kapsam disindaki seri no'lar sessizce atlanir.
-api.post('/devices-bulk', requireManage, async (req, res) => {
+api.post('/devices-bulk', auth.requireApi('device.view'), async (req, res) => {
   const user = req.user;
   const serials = (Array.isArray(req.body.serials) ? req.body.serials : []).map(normalizeSerial).filter((s) => SERIAL_RE.test(s));
   const action = String(req.body.action || '');
   if (!serials.length) fail(400, 'Cihaz secilmedi.');
   if (serials.length > IMPORT_MAX_ROWS) fail(400, `Tek seferde en fazla ${IMPORT_MAX_ROWS} cihaz.`);
-  if (!['assign', 'disable', 'enable', 'delete'].includes(action)) fail(400, 'Bilinmeyen islem.');
+  if (!['assign', 'disable', 'enable', 'delete', 'unbind', 'move'].includes(action)) fail(400, 'Bilinmeyen islem.');
+  const perm = action === 'delete' ? 'device.delete' : action === 'unbind' ? 'device.assign' : 'device.edit';
+  if (!P.can(user, perm)) fail(403, 'Bu islem icin yetkiniz yok.');
 
   const params = [serials];
-  const targets = await db.many(`SELECT id, dealer_id, branch_id, gateway_id FROM devices dv WHERE dv.id = ANY($1) AND ${scopeSql(user, 'dv', params)}`, params);
+  const targets = (await db.many(`SELECT id, dealer_id, tenant_id, branch_id, gateway_id FROM devices dv WHERE dv.id = ANY($1) AND ${scopeSql(user, 'dv', params)}`, params))
+    .filter((t) => P.canAt(user, perm, t.branch_id));
   if (!targets.length) fail(404, 'Secilen cihazlar bulunamadi.');
   const ids = targets.map((t) => t.id);
 
-  if (action === 'assign') {
+  if (action === 'assign' || action === 'move') {
+    // assign: gateway/sube/konum; move: baska subeye tasi (gateway subenin ilk gateway'i degilse bos kalir)
     const dealers = new Set(targets.map((t) => t.dealer_id));
-    if (dealers.size > 1) fail(400, 'Toplu atama icin cihazlar ayni bayiye ait olmali.');
-    const place = await resolvePlacement(user, { gatewayId: req.body.gatewayId, branchId: req.body.branchId }, { dealer_id: targets[0].dealer_id });
-    await db.query('UPDATE devices SET gateway_id = $2, branch_id = $3 WHERE id = ANY($1)', [ids, place.gatewayId, place.branchId]);
+    const tenants = new Set(targets.map((t) => t.tenant_id));
+    if (dealers.size > 1 || tenants.size > 1) fail(400, 'Toplu atama icin cihazlar ayni firmaya ait olmali.');
+    const place = await resolvePlacement(user, {
+      gatewayId: action === 'move' ? (req.body.gatewayId || null) : req.body.gatewayId,
+      branchId: req.body.branchId, tenantId: req.body.tenantId, zoneId: req.body.zoneId,
+    }, { dealer_id: targets[0].dealer_id, tenant_id: targets[0].tenant_id });
+    await db.query(
+      `UPDATE devices SET gateway_id = $2, branch_id = $3, tenant_id = $4, zone_id = $5,
+              product_id = CASE WHEN tenant_id IS DISTINCT FROM $4 THEN NULL ELSE product_id END WHERE id = ANY($1)`,
+      [ids, place.gatewayId, place.branchId, place.tenantId, place.zoneId]);
   } else if (action === 'delete') {
     await db.query('DELETE FROM devices WHERE id = ANY($1)', [ids]);
+  } else if (action === 'unbind') {
+    await db.query('UPDATE devices SET product_id = NULL, needs_sync = FALSE WHERE id = ANY($1)', [ids]);
   } else {
     await db.query('UPDATE devices SET state = $2 WHERE id = ANY($1)', [ids, action === 'disable' ? 'disabled' : 'active']);
   }
   await audit.log(user, 'device.bulk_' + action, {
-    entityType: 'device', dealerId: targets[0].dealer_id, branchId: user.branch_id || null,
+    entityType: 'device', dealerId: targets[0].dealer_id, tenantId: targets[0].tenant_id, branchId: user.branch_id || null,
     message: `${ids.length} cihaz`, details: { serials: ids.slice(0, 1000), gatewayId: req.body.gatewayId || null },
   });
   res.json({ ok: true, affected: ids.length, skipped: serials.length - ids.length });
 });
 
-api.delete('/devices/:serial', requireManage, async (req, res) => {
-  const dv = await loadScopedDevice(req);
+api.delete('/devices/:serial', requireDelete, async (req, res) => {
+  const dv = await loadScopedDevice(req, 'device.delete');
   await db.query('DELETE FROM devices WHERE id = $1', [dv.id]);
-  await audit.log(req.user, 'device.deleted', { entityType: 'device', entityId: dv.id, dealerId: dv.dealer_id, branchId: dv.branch_id, message: dv.name });
+  await audit.log(req.user, 'device.deleted', { entityType: 'device', entityId: dv.id, dealerId: dv.dealer_id, tenantId: dv.tenant_id, branchId: dv.branch_id, message: dv.name });
   res.json({ ok: true });
 });
 

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firmalar</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">Bayinin müşterileri: market zinciri, eczane, otel... Her firma kendi şube, ürün, şablon ve kullanıcılarını yönetir</div><h2 class="page-title"><i class="ti ti-building-skyscraper me-2"></i>Firmalar (Müşteriler)</h2></div>
+    <div class="col-auto ms-auto"><button class="btn btn-primary" id="newBtn" data-can="tenant.create"><i class="ti ti-plus me-1"></i>Yeni Müşteri Firma</button></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="card">
+      <div class="card-body border-bottom py-3"><div class="row g-2">
+        <div class="col-md-5"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span><input class="form-control" id="fSearch" placeholder="Firma adı, kod, il, yetkili, vergi no"></div></div>
+        <div class="col-md-3" id="fDealerWrap" hidden><select class="form-select" id="fDealer"></select></div>
+        <div class="col-md-2"><select class="form-select" id="fSector"><option value="">Tüm sektörler</option><option value="market">Market</option><option value="eczane">Eczane</option><option value="otel">Otel</option><option value="restoran">Restoran</option><option value="depo">Depo</option><option value="giyim">Giyim</option><option value="elektronik">Elektronik</option><option value="diger">Diğer</option></select></div>
+        <div class="col-md-auto d-flex align-items-center"><span class="small text-secondary" id="countInfo"></span></div>
+      </div></div>
+      <div class="table-responsive"><table class="table table-vcenter card-table table-hover">
+        <thead><tr><th>Firma</th><th>Bayi</th><th>Sektör</th><th>Şube</th><th>Gateway</th><th>Etiket</th><th>Ürün</th><th>Kullanıcı</th><th>Durum</th></tr></thead>
+        <tbody id="body"><tr><td colspan="9" class="text-secondary">Yükleniyor...</td></tr></tbody>
+      </table></div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); }, tenants = [], dealers = [];
+var SECTOR = {market: 'Market', eczane: 'Eczane', otel: 'Otel', restoran: 'Restoran', depo: 'Depo', giyim: 'Giyim', elektronik: 'Elektronik', diger: 'Diğer'};
+function lim(n, max){ return n + (max != null ? '<span class="text-secondary">/' + max + '</span>' : ''); }
+function render(){
+  var q = $('fSearch').value.trim().toLocaleLowerCase('tr'), d = $('fDealer').value, s = $('fSector').value;
+  var list = tenants.filter(function(t){
+    if (d && String(t.dealer_id) !== d) return false;
+    if (s && t.sector !== s) return false;
+    return !q || [t.name, t.code, t.city, t.contact_name, t.tax_number, t.legal_name].some(function(v){ return v && v.toLocaleLowerCase('tr').indexOf(q) !== -1; });
+  });
+  $('countInfo').textContent = list.length + ' firma';
+  $('body').innerHTML = list.length ? list.map(function(t){
+    return '<tr><td><a href="/tenants/' + t.id + '" class="d-flex align-items-center gap-2 text-reset">' +
+      (t.logo ? '<img src="' + e(t.logo) + '" style="height:28px;max-width:60px;background:#fff;border-radius:4px;padding:2px">' : '<span class="avatar avatar-sm bg-teal-lt"><i class="ti ti-building-skyscraper"></i></span>') +
+      '<div><div class="fw-bold">' + e(t.name) + (t.code ? ' <span class="badge bg-secondary-lt mono">' + e(t.code) + '</span>' : '') + '</div><div class="small text-secondary">' + e([t.city, t.contact_name].filter(Boolean).join(' · ')) + '</div></div></a></td>' +
+      '<td>' + e(t.dealer_name) + '</td><td>' + e(SECTOR[t.sector] || t.sector) + '</td>' +
+      '<td>' + lim(t.branch_count, t.max_branches) + '</td><td>' + lim(t.gateway_count, t.max_gateways) + '</td><td>' + lim(t.device_count, t.max_devices) + '</td>' +
+      '<td>' + t.product_count + '</td><td>' + t.user_count + '</td><td>' + App.activeBadge(t.active) +
+      (t.impersonationActive ? ' <span class="badge bg-warning-lt" title="Destek erişimine onay verdi"><i class="ti ti-user-share"></i></span>' : '') + '</td></tr>';
+  }).join('') : App.emptyRow(9, tenants.length ? 'Filtreye uyan firma yok' : 'Henüz müşteri firma yok', 'ti-building-skyscraper');
+}
+function refresh(){ return App.apiRequest('GET', '/api/tenants').then(function(l){ tenants = l; render(); }); }
+['fSearch', 'fDealer', 'fSector'].forEach(function(id){ $(id).addEventListener(id === 'fSearch' ? 'input' : 'change', render); });
+$('newBtn').addEventListener('click', function(){
+  OrgForms.openTenant(null, App.isCentral(currentUser) ? {dealers: dealers} : {}).then(function(r){ if (r && r.id) location.href = '/tenants/' + r.id; });
+});
+App.meReady.then(function(me){
+  if (me.tenantId) { location.replace('/tenants/' + me.tenantId); return; }
+  if (!App.isCentral(me)) return refresh();
+  return App.apiRequest('GET', '/api/dealers').then(function(l){
+    dealers = l; $('fDealerWrap').hidden = false; App.fillSelect('fDealer', dealers, 'Tüm bayiler', App.qs('dealerId')); return refresh();
+  });
+});
+</script>
+</body>
+</html>

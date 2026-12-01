@@ -19,20 +19,25 @@ const SINGLE_IMAGE_WAIT_MS = 60000;
 
 const api = express.Router();
 const requireView = auth.requireApi('design.view');
-const requireManage = auth.requireApi('design.manage');
-const CATEGORIES = ['market', 'otel', 'restoran', 'genel'];
+const CATEGORIES = ['market', 'manav', 'eczane', 'kasap', 'otel', 'restoran', 'toplanti', 'depo', 'genel'];
 const MAX_VERSIONS = 50;
 
-function canEdit(user, d) {
-  if (!can(user, 'design.manage')) return false;
-  if (d.dealer_id === null) return user.role === 'super_admin';
-  return user.role === 'super_admin' || d.dealer_id === user.dealer_id;
+// Sahiplik: dealer_id NULL = merkez kutuphanesi; dealer_id + tenant_id NULL =
+// bayinin musterilerine dagittigi sablon; tenant_id = firmanin kendi tasarimi.
+function canEdit(user, d, action = 'design.edit') {
+  if (!can(user, action)) return false;
+  if (user.role === 'super_admin') return true;
+  if (d.dealer_id === null) return false;
+  if (Number(d.dealer_id) !== Number(user.dealer_id)) return false;
+  if (d.tenant_id === null) return !user.tenant_id;
+  return !user.tenant_id || Number(d.tenant_id) === Number(user.tenant_id);
 }
 
 function listView(d, user) {
   return {
     id: d.id, name: d.name, category: d.category, description: d.description,
-    scope: d.dealer_id ? 'dealer' : 'global', dealerId: d.dealer_id, dealerName: d.dealer_name || null,
+    scope: d.tenant_id ? 'tenant' : d.dealer_id ? 'dealer' : 'global', dealerId: d.dealer_id, dealerName: d.dealer_name || null,
+    tenantId: d.tenant_id || null, tenantName: d.tenant_name || null, status: d.status || 'published',
     screenModelId: d.screen_model_id, modelName: d.model_name, modelCode: d.model_code,
     width: d.width_px, height: d.height_px, colors: d.colors,
     thumbnail: d.thumbnail, version: d.version, updatedAt: d.updated_at, updatedBy: d.updated_by_name || null,
@@ -41,19 +46,23 @@ function listView(d, user) {
 }
 
 const LIST_SELECT = `
-  SELECT ds.id, ds.name, ds.category, ds.description, ds.dealer_id, ds.screen_model_id, ds.thumbnail, ds.version, ds.updated_at,
+  SELECT ds.id, ds.name, ds.category, ds.description, ds.dealer_id, ds.tenant_id, ds.screen_model_id, ds.thumbnail, ds.version, ds.updated_at,
          jsonb_array_length(ds.doc->'elements') AS element_count,
          m.name AS model_name, m.code AS model_code, m.width_px, m.height_px, m.colors,
-         d.name AS dealer_name, coalesce(u.full_name, u.email, u.username) AS updated_by_name
+         d.name AS dealer_name, tn.name AS tenant_name, coalesce(u.full_name, u.email, u.username) AS updated_by_name
     FROM designs ds
     JOIN screen_models m ON m.id = ds.screen_model_id
     LEFT JOIN dealers d ON d.id = ds.dealer_id
+    LEFT JOIN tenants tn ON tn.id = ds.tenant_id
     LEFT JOIN users u ON u.id = ds.updated_by`;
 
 function visibleSql(user, params) {
   if (isCentral(user)) return 'TRUE';
   params.push(user.dealer_id);
-  return `(ds.dealer_id IS NULL OR ds.dealer_id = $${params.length})`;
+  const d = params.length;
+  if (!user.tenant_id) return `(ds.dealer_id IS NULL OR ds.dealer_id = $${d})`;
+  params.push(user.tenant_id);
+  return `(ds.dealer_id IS NULL OR (ds.dealer_id = $${d} AND (ds.tenant_id IS NULL OR ds.tenant_id = $${params.length})))`;
 }
 
 async function loadDesign(req, forEdit) {
@@ -61,7 +70,8 @@ async function loadDesign(req, forEdit) {
   const params = [id];
   const d = id && await db.one(`${LIST_SELECT.replace('ds.thumbnail,', 'ds.thumbnail, ds.doc,')} WHERE ds.id = $1 AND NOT ds.archived AND ${visibleSql(req.user, params)}`, params);
   if (!d) fail(404, 'Tasarım bulunamadı.');
-  if (forEdit && !canEdit(req.user, d)) fail(403, d.dealer_id ? 'Bu tasarımı düzenleme yetkiniz yok.' : 'Merkez kütüphanesindeki tasarımları sadece merkezi yönetici düzenleyebilir. Kopyalayıp kendi tasarımınız olarak düzenleyebilirsiniz.');
+  const action = forEdit === true ? 'design.edit' : forEdit;
+  if (forEdit && !canEdit(req.user, d, action)) fail(403, d.dealer_id ? 'Bu tasarımı düzenleme yetkiniz yok.' : 'Merkez kütüphanesindeki tasarımları sadece merkezi yönetici düzenleyebilir. Kopyalayıp kendi tasarımınız olarak düzenleyebilirsiniz.');
   return d;
 }
 
@@ -90,10 +100,19 @@ function thumb(v) {
   return s;
 }
 
-// Hedef bayi: merkez icin istekten (bos = merkez kutuphanesi), digerleri kendi bayisi.
-function targetDealer(user, body) {
-  if (user.role === 'super_admin') return optionalId(body.dealerId, 'Bayi');
-  return user.dealer_id;
+// Hedef sahip: merkez icin istekten (bos = merkez kutuphanesi); bayi
+// kullanicisi icin kendi bayisi (tenantId verilirse o firmaya, verilmezse
+// musterilerine paylasilan bayi sablonu); firma kullanicisi icin kendi firmasi.
+async function targetOwner(user, body) {
+  if (user.tenant_id) return { dealerId: user.dealer_id, tenantId: user.tenant_id };
+  let dealerId = user.role === 'super_admin' ? optionalId(body.dealerId, 'Bayi') : user.dealer_id;
+  const tenantId = optionalId(body.tenantId, 'Firma');
+  if (tenantId) {
+    const t = await db.one('SELECT dealer_id FROM tenants WHERE id = $1', [tenantId]);
+    if (!t || (dealerId && Number(t.dealer_id) !== Number(dealerId)) || (!isCentral(user) && Number(t.dealer_id) !== Number(user.dealer_id))) fail(400, 'Firma bulunamadı.');
+    dealerId = t.dealer_id;
+  }
+  return { dealerId, tenantId };
 }
 
 api.get('/designs', requireView, async (req, res) => {
@@ -103,7 +122,11 @@ api.get('/designs', requireView, async (req, res) => {
   if (modelId) { params.push(modelId); conds.push(`ds.screen_model_id = $${params.length}`); }
   if (CATEGORIES.includes(req.query.category)) { params.push(req.query.category); conds.push(`ds.category = $${params.length}`); }
   if (req.query.scope === 'global') conds.push('ds.dealer_id IS NULL');
-  if (req.query.scope === 'dealer') conds.push('ds.dealer_id IS NOT NULL');
+  if (req.query.scope === 'dealer') conds.push('ds.dealer_id IS NOT NULL AND ds.tenant_id IS NULL');
+  if (req.query.scope === 'tenant') conds.push('ds.tenant_id IS NOT NULL');
+  if (req.query.scope === 'own') conds.push('ds.dealer_id IS NOT NULL');
+  const tenantFilter = optionalId(req.query.tenantId, 'Firma');
+  if (tenantFilter) { params.push(tenantFilter); conds.push(`(ds.tenant_id = $${params.length} OR ds.tenant_id IS NULL)`); }
   if (req.query.q) { params.push('%' + String(req.query.q).toLowerCase() + '%'); conds.push(`lower(ds.name) LIKE $${params.length}`); }
   const rows = await db.many(`${LIST_SELECT} WHERE ${conds.join(' AND ')} ORDER BY ds.dealer_id NULLS FIRST, ds.updated_at DESC LIMIT 500`, params);
   res.json(rows.map((d) => listView(d, req.user)));
@@ -115,13 +138,13 @@ api.get('/designs/:id', requireView, async (req, res) => {
 });
 
 // Olusturma: bos, verilen belgeyle veya baska bir tasarimdan (fromDesignId) kopya.
-api.post('/designs', requireManage, async (req, res) => {
+api.post('/designs', auth.requireApi('design.create'), async (req, res) => {
   const user = req.user;
   const b = req.body || {};
   const name = cleanName(b.name, 'Tasarım adı', 120);
   const category = CATEGORIES.includes(b.category) ? b.category : 'genel';
   const model = await loadModel(optionalId(b.screenModelId, 'Ekran modeli'));
-  const dealerId = targetDealer(user, b);
+  const { dealerId, tenantId } = await targetOwner(user, b);
   let doc = b.doc;
   if (b.fromDesignId) {
     const params = [parseId(b.fromDesignId)];
@@ -131,16 +154,16 @@ api.post('/designs', requireManage, async (req, res) => {
   }
   doc = normalizeDoc(doc, model);
   const row = await db.one(
-    `INSERT INTO designs (dealer_id, name, category, description, screen_model_id, doc, thumbnail, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
-    [dealerId, name, category, String(b.description || '').slice(0, 500) || null, model.id, JSON.stringify(doc), thumb(b.thumbnail), user.id],
+    `INSERT INTO designs (dealer_id, tenant_id, name, category, description, screen_model_id, doc, thumbnail, created_by, updated_by)
+     VALUES ($1, $9, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
+    [dealerId, name, category, String(b.description || '').slice(0, 500) || null, model.id, JSON.stringify(doc), thumb(b.thumbnail), user.id, tenantId],
   );
-  await audit.log(user, 'design.created', { entityType: 'design', entityId: row.id, dealerId, branchId: null, message: `${name} (${model.name})` });
+  await audit.log(user, 'design.created', { entityType: 'design', entityId: row.id, dealerId, tenantId, branchId: null, message: `${name} (${model.name})` });
   res.json({ id: row.id });
 });
 
 // Kaydetme: onceki surum gecmise yazilir.
-api.post('/designs/:id', requireManage, async (req, res) => {
+api.post('/designs/:id', auth.requireApi('design.edit'), async (req, res) => {
   const user = req.user;
   const d = await loadDesign(req, true);
   const b = req.body || {};
@@ -163,32 +186,32 @@ api.post('/designs/:id', requireManage, async (req, res) => {
       [d.id, name, category, description, JSON.stringify(doc), thumb(b.thumbnail), docChanged ? 1 : 0, user.id],
     )).rows[0];
   });
-  await audit.log(user, 'design.updated', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, branchId: null, message: `${name} v${updated.version}` });
+  await audit.log(user, 'design.updated', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, tenantId: d.tenant_id, branchId: null, message: `${name} v${updated.version}` });
   res.json({ ok: true, version: updated.version, updatedAt: updated.updated_at });
 });
 
 // Kopyala (istege bagli baska ekran boyutuna olcekleyerek, merkezden bayiye vb.)
-api.post('/designs/:id/duplicate', requireManage, async (req, res) => {
+api.post('/designs/:id/duplicate', auth.requireApi('design.create'), async (req, res) => {
   const user = req.user;
   const d = await loadDesign(req, false);
   const b = req.body || {};
   const model = await loadModel(optionalId(b.screenModelId, 'Ekran modeli') || d.screen_model_id);
-  const dealerId = targetDealer(user, b);
+  const { dealerId, tenantId } = await targetOwner(user, b);
   const name = cleanName(b.name || `${d.name} (kopya)`, 'Tasarım adı', 120);
   const doc = normalizeDoc(model.id === d.screen_model_id ? d.doc : R.DesignRender.scaleDoc(d.doc, model.width_px, model.height_px, model.colors), model);
   const row = await db.one(
-    `INSERT INTO designs (dealer_id, name, category, description, screen_model_id, doc, thumbnail, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
-    [dealerId, name, d.category, d.description, model.id, JSON.stringify(doc), model.id === d.screen_model_id ? d.thumbnail : null, user.id],
+    `INSERT INTO designs (dealer_id, tenant_id, name, category, description, screen_model_id, doc, thumbnail, created_by, updated_by)
+     VALUES ($1, $9, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
+    [dealerId, name, d.category, d.description, model.id, JSON.stringify(doc), model.id === d.screen_model_id ? d.thumbnail : null, user.id, tenantId],
   );
-  await audit.log(user, 'design.created', { entityType: 'design', entityId: row.id, dealerId, branchId: null, message: `${name} (${d.name} tasarımından kopya)` });
+  await audit.log(user, 'design.created', { entityType: 'design', entityId: row.id, dealerId, tenantId, branchId: null, message: `${name} (${d.name} tasarımından kopya)` });
   res.json({ id: row.id, scaled: model.id !== d.screen_model_id });
 });
 
-api.delete('/designs/:id', requireManage, async (req, res) => {
-  const d = await loadDesign(req, true);
+api.delete('/designs/:id', auth.requireApi('design.delete'), async (req, res) => {
+  const d = await loadDesign(req, 'design.delete');
   await db.query('UPDATE designs SET archived = TRUE, updated_at = now(), updated_by = $2 WHERE id = $1', [d.id, req.user.id]);
-  await audit.log(req.user, 'design.deleted', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, branchId: null, message: d.name });
+  await audit.log(req.user, 'design.deleted', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, tenantId: d.tenant_id, branchId: null, message: d.name });
   res.json({ ok: true });
 });
 
@@ -198,7 +221,7 @@ api.get('/designs/:id/versions', requireView, async (req, res) => {
   res.json(rows);
 });
 
-api.post('/designs/:id/versions/:version/restore', requireManage, async (req, res) => {
+api.post('/designs/:id/versions/:version/restore', auth.requireApi('design.edit'), async (req, res) => {
   const d = await loadDesign(req, true);
   const v = await db.one('SELECT doc FROM design_versions WHERE design_id = $1 AND version = $2', [d.id, parseInt(req.params.version, 10)]);
   if (!v) fail(404, 'Sürüm bulunamadı.');
@@ -210,7 +233,7 @@ api.post('/designs/:id/versions/:version/restore', requireManage, async (req, re
       [d.id, d.version, JSON.stringify(d.doc), req.user.id, req.user.username]);
     await c.query('UPDATE designs SET doc = $2, thumbnail = NULL, version = version + 1, updated_by = $3, updated_at = now() WHERE id = $1', [d.id, JSON.stringify(doc), req.user.id]);
   });
-  await audit.log(req.user, 'design.restored', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, branchId: null, message: `v${req.params.version} geri yüklendi` });
+  await audit.log(req.user, 'design.restored', { entityType: 'design', entityId: d.id, dealerId: d.dealer_id, tenantId: d.tenant_id, branchId: null, message: `v${req.params.version} geri yüklendi` });
   res.json({ ok: true });
 });
 

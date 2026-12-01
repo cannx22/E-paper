@@ -60,7 +60,7 @@
     <div class="modal-header"><h5 class="modal-title" id="pTitle">Ürün</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
     <div class="modal-body">
       <div class="row g-3">
-        <div class="col-12" id="pDealerWrap" hidden><label class="form-label required">Bayi</label><select class="form-select" name="dealerId" id="pDealer"></select></div>
+        <div class="col-12" id="pDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" name="tenantId" id="pDealer"></select></div>
         <div class="col-12"><label class="form-label required">Ürün adı</label><input class="form-control form-control-lg" name="name" maxlength="200" required></div>
         <div class="col-md-4"><label class="form-label">Fiyat</label><input class="form-control" name="price" inputmode="decimal" placeholder="189,90"></div>
         <div class="col-md-4"><label class="form-label">Eski fiyat</label><input class="form-control" name="oldPrice" inputmode="decimal" placeholder="219,90">
@@ -121,7 +121,7 @@
   <div class="modal-body">
     <p class="text-secondary">Ürünler <b>Stok Kodu</b>na göre eşleşir (stok kodu boşsa barkoda göre). Var olan ürün güncellenir, olmayan eklenir.
       Fiyatı değişen ürünlerin etiketleri "güncellenmeyi bekleyen" olur.</p>
-    <div class="mb-3" id="iDealerWrap" hidden><label class="form-label required">Bayi</label><select class="form-select" id="iDealer"></select></div>
+    <div class="mb-3" id="iDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" id="iDealer"></select></div>
     <div class="row g-2 align-items-center">
       <div class="col-auto"><button type="button" class="btn" id="iTemplate"><i class="ti ti-download me-1"></i>Örnek Excel</button></div>
       <div class="col"><input type="file" class="form-control" id="iFile" accept=".xlsx,.xls,.csv"></div>

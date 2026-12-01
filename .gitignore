@@ -2,3 +2,4 @@
 .vscode/
 server/node_modules/
 server/data/
+server/test-output/

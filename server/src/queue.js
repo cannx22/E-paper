@@ -83,19 +83,20 @@ async function enqueue(client, items, opts = {}) {
   const r = await client.query(
     `INSERT INTO update_jobs (batch_id, dealer_id, branch_id, serial, gateway_id, fixed_gateway, fields,
                               priority, max_attempts, expires_at, created_by, username,
-                              kind, image, image_hash, design_id, design_version)
+                              kind, image, image_hash, design_id, design_version, tenant_id)
      SELECT $1, t.d, t.b, t.s, t.g, t.f, t.j::jsonb, $2, $3, now() + ($4 || ' hours')::interval, $5, $6,
-            CASE WHEN t.img IS NULL THEN 'fields' ELSE 'image' END, t.img, t.ih, t.di, t.dv
+            CASE WHEN t.img IS NULL THEN 'fields' ELSE 'image' END, t.img, t.ih, t.di, t.dv, t.tn
        FROM unnest($7::text[], $8::bigint[], $9::bigint[], $10::text[], $11::boolean[], $12::text[],
-                   $13::bytea[], $14::text[], $15::bigint[], $16::int[]) AS t(s, d, b, g, f, j, img, ih, di, dv)
+                   $13::bytea[], $14::text[], $15::bigint[], $16::int[], $17::bigint[]) AS t(s, d, b, g, f, j, img, ih, di, dv, tn)
      RETURNING id, serial`,
     [
       opts.batchId || null, opts.priority || 0, maxAttempts, String(ttlHours),
-      opts.user ? opts.user.id : null, opts.user ? opts.user.username : null,
+      opts.user && opts.user.id ? opts.user.id : null, opts.user ? opts.user.username : null,
       serials, items.map((i) => i.dealerId || null), items.map((i) => i.branchId || null),
       items.map((i) => i.gatewayId || null), items.map((i) => !!i.fixedGateway), items.map((i) => JSON.stringify(i.fields)),
       items.map((i) => i.image || null), items.map((i) => i.imageHash || null),
       items.map((i) => i.designId || null), items.map((i) => i.designVersion || null),
+      items.map((i) => i.tenantId || null),
     ],
   );
   const batchIds = [...new Set(sup.rows.map((x) => x.batch_id).filter(Boolean))];
@@ -202,7 +203,7 @@ async function finishJob(job, status, message, gatewayId) {
   const gw = await db.one('SELECT name FROM gateways WHERE id = $1', [gatewayId]);
   await audit.log(job.created_by ? { id: job.created_by, username: job.username } : null, 'label.send', {
     username: job.username || 'sistem',
-    entityType: 'device', entityId: job.serial, dealerId: job.dealer_id, branchId: job.branch_id,
+    entityType: 'device', entityId: job.serial, dealerId: job.dealer_id, tenantId: job.tenant_id || null, branchId: job.branch_id,
     success: ok, message,
     details: {
       serial: job.serial, gatewayId, gatewayName: gw ? gw.name : null, deviceName: device ? device.name : null,

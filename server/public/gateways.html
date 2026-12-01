@@ -71,7 +71,7 @@
   <form id="assignForm"><div class="modal-body">
     <p class="small text-secondary" id="assignHint"></p>
     <div class="mb-3" id="assignDealerWrap"><label class="form-label">Bayi</label><select class="form-select" id="assignDealer"></select></div>
-    <div><label class="form-label">Şube</label><select class="form-select" id="assignBranch"></select></div>
+    <div><label class="form-label">Firma / Şube</label><select class="form-select" id="assignBranch"></select></div>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-link link-secondary me-auto" data-bs-dismiss="modal">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div></form>
 </div></div></div>
@@ -80,8 +80,8 @@
 <script src="/static/app.js"></script>
 <script>
 var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
-var gateways = [], dealers = [], branches = [], isSuper = false, isCentral = false;
-function branchesOf(dealerId){ return branches.filter(function(b){ return String(b.dealer_id) === String(dealerId); }).map(function(b){ return {id: b.id, name: b.name}; }); }
+var gateways = [], dealers = [], branches = [], tenants = [], isSuper = false, isCentral = false;
+function placementsOf(dealerId){ return App.placementOptions(tenants, branches, dealerId); }
 
 function rssi(g){
   if (!g.online || g.wifiRssi == null) return '<span class="text-secondary">-</span>';
@@ -96,8 +96,8 @@ function menu(g){
   if (c['gateway.register']){
     if (g.state === 'pending') it('register', 'ti-check', 'Kaydet (QR kodu üret)');
     if (g.state === 'registered') items.push('<a class="dropdown-item" href="/gateways/' + id + '/label" target="_blank"><i class="ti ti-qrcode me-2"></i>QR Etiketi Bas</a>');
-    it('assign', 'ti-building-store', g.dealerId ? 'Bayi / Şube Değiştir' : 'Bayiye Ata');
-  } else if (c['gateway.assign']) it('assign', 'ti-building', 'Şube Değiştir');
+    it('assign', 'ti-building-store', g.dealerId ? 'Bayi / Firma / Şube Değiştir' : 'Bayiye Ata');
+  } else if (c['gateway.assign']) it('assign', 'ti-building', 'Firma / Şube Değiştir');
   if (c['gateway.manage'] && g.online){ items.push('<div class="dropdown-divider"></div>'); it('restart', 'ti-refresh', 'Yeniden Başlat'); it('wifi_reset', 'ti-wifi-off', 'WiFi Sıfırla'); }
   if (c['gateway.disable'] && g.state !== 'pending'){
     items.push('<div class="dropdown-divider"></div>');
@@ -117,7 +117,8 @@ function render(){
   $('gwBody').innerHTML = list.length ? list.map(function(g){
     var id = e(g.id);
     var err = g.lastError && (g.status === 'error') ? '<div class="small text-danger mt-1">' + e(g.lastError) + '</div>' : '';
-    var owner = g.dealerName ? e(g.dealerName) + (g.dealerActive ? '' : ' <span class="badge bg-red-lt">bayi pasif</span>') + (g.branchName ? '<div class="small text-secondary">' + e(g.branchName) + '</div>' : '') : '<span class="badge bg-yellow-lt">atanmadı</span>';
+    var owner = g.dealerName ? e(g.tenantName || g.dealerName) + (g.tenantName ? '' : ' <span class="badge bg-secondary-lt">bayi stoğu</span>') + (g.dealerActive ? '' : ' <span class="badge bg-red-lt">bayi pasif</span>') +
+      '<div class="small text-secondary">' + e([g.tenantName ? g.dealerName : '', g.branchName].filter(Boolean).join(' · ')) + '</div>' : '<span class="badge bg-yellow-lt">atanmadı</span>';
     var code = g.claimCode && g.state === 'registered' ? '<div class="small text-secondary">kod: <span class="mono">' + e(g.claimCode) + '</span></div>' : '';
     return '<tr>' +
       '<td><a href="/gateways/' + id + '" class="fw-bold text-reset">' + e(g.name) + '</a><div class="small text-secondary"><span class="mono">' + id + '</span>' + (g.location ? ' · ' + e(g.location) : '') + (g.hasKey ? '' : ' · anahtar yok') + '</div>' + code + '</td>' +
@@ -133,29 +134,32 @@ function render(){
 }
 function refresh(){
   if (document.querySelector('#gwBody .dropdown-menu.show')) return Promise.resolve(); // acik menuyu bozma
-  return App.apiRequest('GET', '/api/gateways').then(function(list){ gateways = list; render(); })
+  var qs = ['tenantId', 'branchId'].filter(function(k){ return App.qs(k); }).map(function(k){ return k + '=' + encodeURIComponent(App.qs(k)); }).join('&');
+  return App.apiRequest('GET', '/api/gateways' + (qs ? '?' + qs : '')).then(function(list){ gateways = list; render(); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 }
 
 // ---- Atama ----
 var assignTarget = null;
-function fillAssignBranches(branchId){
+function fillAssignBranches(g){
   var dealerId = isSuper ? $('assignDealer').value : currentUser.dealerId;
-  App.fillSelect('assignBranch', dealerId ? branchesOf(dealerId) : [], '(şube yok / bayi seviyesi)', branchId);
+  App.fillSelect('assignBranch', dealerId ? placementsOf(dealerId) : [], currentUser.tenantId ? '(firma geneli)' : '(bayi stoğu - müşteriye atanmadı)', g ? App.placementValue(g.tenantId, g.branchId) : null);
 }
 function openAssign(g){
   assignTarget = g;
   $('assignTitle').textContent = g.name + ' (' + g.id + ')';
-  $('assignHint').textContent = isSuper ? 'Bayi boş bırakılırsa gateway serbest bırakılır ve yeni sahiplenme kodu üretilir. Başka bayiye geçerken eski bayinin cihazları bu gateway\'den ayrılır.' : 'Gateway\'in bağlı olduğu şubeyi seçin.';
+  $('assignHint').textContent = isSuper ? 'Bayi boş bırakılırsa gateway serbest bırakılır ve yeni sahiplenme kodu üretilir. Başka bayiye veya firmaya geçerken eski sahibin etiketleri bu gateway\'den ayrılır.' : 'Gateway\'in bağlı olduğu firmayı ve şubeyi seçin. Firma değişirse eski firmanın etiketleri bu gateway\'den ayrılır.';
   $('assignDealerWrap').hidden = !isSuper;
   if (isSuper) App.fillSelect('assignDealer', dealers, '(bayi yok - serbest bırak)', g.dealerId);
-  fillAssignBranches(g.branchId);
+  fillAssignBranches(g);
   App.showModal('assignModal');
 }
 $('assignDealer').addEventListener('change', function(){ fillAssignBranches(null); });
 $('assignForm').addEventListener('submit', function(ev){
   ev.preventDefault();
-  var body = {branchId: $('assignBranch').value || null};
+  var pl = App.parsePlacement($('assignBranch').value);
+  var body = {branchId: pl.branchId};
+  if (!currentUser.tenantId) body.tenantId = pl.branchId ? undefined : pl.tenantId;
   if (isSuper) body.dealerId = $('assignDealer').value || null;
   App.apiRequest('POST', '/api/gateways/' + encodeURIComponent(assignTarget.id) + '/assign', body).then(function(r){
     App.hideModal('assignModal');
@@ -200,7 +204,8 @@ $('registerForm').addEventListener('submit', function(ev){
 $('openClaimBtn').addEventListener('click', function(){ App.showModal('claimModal'); });
 $('claimForm').addEventListener('submit', function(ev){
   ev.preventDefault();
-  App.apiRequest('POST', '/api/gateways/claim', {id: $('claimId').value, code: $('claimCode').value, name: $('claimName').value, branchId: $('claimBranch').value || null})
+  var pl = App.parsePlacement($('claimBranch').value);
+  App.apiRequest('POST', '/api/gateways/claim', {id: $('claimId').value, code: $('claimCode').value, name: $('claimName').value, branchId: pl.branchId, tenantId: pl.tenantId || undefined})
     .then(function(g){ App.hideModal('claimModal'); ev.target.reset(); App.toast(g.name + ' eklendi. Durum: ' + g.statusLabel); refresh(); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 });
@@ -211,14 +216,15 @@ $('fSearch').addEventListener('input', render);
 
 App.meReady.then(function(me){
   isSuper = me.role === 'super_admin';
-  isCentral = isSuper || me.role === 'support';
+  isCentral = App.isCentral(me);
   App.fillSelect('fStatus', Object.keys(App.STATUS_LABELS).map(function(k){ return {id: k, name: App.STATUS_LABELS[k]}; }), 'Tüm durumlar', App.qs('status'));
   if (me.can['gateway.claim'] && !isSuper) $('openClaimBtn').hidden = false;
   if (me.branchId) document.querySelectorAll('.branch-field').forEach(function(el){ el.hidden = true; });
-  return Promise.all([App.apiRequest('GET', '/api/dealers'), App.apiRequest('GET', '/api/branches')]).then(function(r){
-    dealers = r[0]; branches = r[1];
+  document.querySelectorAll('.branch-field .form-label').forEach(function(l){ l.textContent = 'Firma / Şube'; });
+  return Promise.all([App.apiRequest('GET', '/api/dealers'), App.apiRequest('GET', '/api/branches'), App.apiRequest('GET', '/api/tenants')]).then(function(r){
+    dealers = r[0]; branches = r[1]; tenants = r[2];
     if (isCentral){ $('fDealerWrap').hidden = false; App.fillSelect('fDealer', dealers, 'Tüm bayiler', App.qs('dealerId')); }
-    if (!me.branchId && me.dealerId) App.fillSelect('claimBranch', branchesOf(me.dealerId), '(şube yok / bayi seviyesi)');
+    if (!me.branchId && me.dealerId) App.fillSelect('claimBranch', placementsOf(me.dealerId), me.tenantId ? '(firma geneli)' : '(bayi stoğu - müşteriye atanmadı)');
     return refresh();
   });
 });

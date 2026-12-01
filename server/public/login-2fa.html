@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>İki Adımlı Doğrulama</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="d-flex flex-column">
+<div class="page page-center"><div class="container container-tight py-4">
+  <div class="card card-md"><div class="card-body">
+    <div class="text-center mb-3"><span class="avatar avatar-lg bg-primary-lt"><i class="ti ti-shield-lock fs-1"></i></span></div>
+    <h2 class="text-center mb-2">İki adımlı doğrulama</h2>
+    <p class="text-secondary text-center">Doğrulama uygulamanızdaki (Google / Microsoft Authenticator) 6 haneli kodu girin. Telefonunuz yanınızda değilse kurtarma kodlarınızdan birini kullanabilirsiniz.</p>
+    <div class="alert alert-danger" id="err" hidden>Kod hatalı veya süresi geçmiş. Tekrar deneyin.</div>
+    <form method="POST" action="/login/2fa" autocomplete="off">
+      <input type="hidden" name="next" id="next">
+      <input class="form-control form-control-lg text-center mono mb-3" name="code" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 veya ABCDE-12345" required autofocus maxlength="11">
+      <button class="btn btn-primary btn-lg w-100"><i class="ti ti-check me-2"></i>Doğrula</button>
+    </form>
+    <div class="text-center mt-3"><a href="/logout" class="small link-secondary">Vazgeç, çıkış yap</a></div>
+  </div></div>
+</div></div>
+<script>
+var p = new URLSearchParams(location.search);
+document.getElementById('next').value = p.get('next') || '/';
+if (p.get('err')) document.getElementById('err').hidden = false;
+</script>
+</body>
+</html>

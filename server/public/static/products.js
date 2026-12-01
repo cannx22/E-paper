@@ -7,7 +7,9 @@
   var COLORS = { bw: 'Siyah-Beyaz', bwr: 'Siyah-Beyaz-Kırmızı', bwy: 'Siyah-Beyaz-Sarı', bwry: '4 Renk', color: 'Renkli' };
 
   function toast(msg, type) { App.toast(msg, type); }
-  function multiDealer() { return me && me.role === 'super_admin' && dealers.length > 1; }
+  // "dealers" degiskeni firma (musteri) listesidir: firma kullanicisi degilse
+  // urun eklerken / aktarirken hangi firmaya yazilacagi secilir.
+  function multiDealer() { return me && !me.tenantId && dealers.length > 1; }
   function dealerOptions(sel, emptyLabel) {
     sel.innerHTML = (emptyLabel ? '<option value="">' + e(emptyLabel) + '</option>' : '') +
       dealers.map(function (d) { return '<option value="' + d.id + '">' + e(d.name) + '</option>'; }).join('');
@@ -69,7 +71,7 @@
       '<td><div class="fw-bold">' + e(p.name) + (p.active ? '' : ' <span class="badge bg-secondary-lt">pasif</span>') + '</div>' +
       '<div class="small text-secondary"><span class="mono">' + e(p.code) + '</span>' + (p.barcode ? ' · <span class="mono">' + e(p.barcode) + '</span>' : '') +
       (p.campaignText ? ' · <span class="text-warning"><i class="ti ti-speakerphone"></i> ' + e(p.campaignText) + '</span>' : '') +
-      (multiDealer() ? ' · ' + e(p.dealerName) : '') + '</div></td>' +
+      (multiDealer() ? ' · ' + e(p.tenantName) : '') + '</div></td>' +
       '<td class="text-end">' + priceCell(p) + '</td>' +
       '<td>' + e(p.unit || '') + '</td>' +
       '<td>' + (p.category ? '<span class="badge bg-secondary-lt">' + e(p.category) + '</span>' : '') + '</td>' +
@@ -146,7 +148,7 @@
   function formBody() {
     var f = $('pForm'), b = {};
     FIELDS.forEach(function (k) { b[k] = f.elements[k].value; });
-    if (!editing && multiDealer()) b.dealerId = $('pDealer').value;
+    if (!editing && multiDealer()) b.tenantId = $('pDealer').value;
     return b;
   }
 
@@ -211,23 +213,24 @@
   $('newBtn').addEventListener('click', function () { openProduct(null); });
 
   // ---------------- Ekran sablonlari ----------------
-  function canEditTemplates() { return me.role === 'super_admin' || me.role === 'dealer_admin' || me.role === 'branch_admin'; }
-  function tplDealerId() { return me.role === 'super_admin' ? $('tplDealer').value : ''; }
+  function canEditTemplates() { return !!me.can['design.approve'] && (!me.tenantId || me.can['tenant.edit']); }
+  // Secim: bos = kendi seviyesinin varsayilani (merkez / bayi), firma = o firmanin varsayilani.
+  function tplDealerId() { return !me.tenantId ? $('tplDealer').value : ''; }
   function loadTemplates() {
-    var dq = tplDealerId() ? '?dealerId=' + tplDealerId() : '';
+    var dq = tplDealerId() ? '?tenantId=' + tplDealerId() : '';
     var ds = designs ? Promise.resolve(designs) : App.apiRequest('GET', '/api/designs').then(function (d) { designs = d; return d; });
     return Promise.all([App.apiRequest('GET', '/api/screen-model-templates' + dq), ds]).then(function (res) {
-      var t = res[0], all = $('tplAll').checked, globalCtx = me.role === 'super_admin' && !t.dealerId;
+      var t = res[0], all = $('tplAll').checked, globalCtx = t.level === 'global';
       var models = t.models.filter(function (m) { return all || m.deviceCount; });
       $('tplRows').innerHTML = models.length ? models.map(function (m) {
         var screen = '<div class="fw-bold">' + e(m.name) + '</div><div class="small text-secondary">' + m.width + '×' + m.height + ' · ' + e(COLORS[m.colors] || m.colors) + '</div>';
-        var selected = globalCtx ? m.globalDesignId : m.dealerDesignId;
-        var auto = m.legacy
-          ? (!globalCtx && m.globalDesignName ? 'Merkez varsayılanı: ' + m.globalDesignName : 'Klasik şablon (etiket kendisi çizer)')
-          : (!globalCtx && m.globalDesignName ? 'Merkez varsayılanı: ' + m.globalDesignName : 'Otomatik (bu ekranın ilk hazır şablonu)');
+        var selected = t.level === 'tenant' ? m.tenantDesignId : t.level === 'dealer' ? m.dealerDesignId : m.globalDesignId;
+        var inherited = t.level === 'tenant' ? (m.dealerDesignName ? 'Bayi varsayılanı: ' + m.dealerDesignName : m.globalDesignName ? 'Merkez varsayılanı: ' + m.globalDesignName : '')
+          : t.level === 'dealer' ? (m.globalDesignName ? 'Merkez varsayılanı: ' + m.globalDesignName : '') : '';
+        var auto = inherited || (m.legacy ? 'Klasik şablon (etiket kendisi çizer)' : 'Otomatik (bu ekranın ilk hazır şablonu)');
         if (m.legacy) screen += '<div class="small text-warning">Tasarım seçilirse resim gider: etiketlerde yeni alıcı yazılımı olmalı.</div>';
         var same = designs.filter(function (d) { return String(d.screenModelId) === String(m.id); });
-        var other = designs.filter(function (d) { return String(d.screenModelId) !== String(m.id) && (!t.dealerId || d.scope === 'global' || String(d.dealerId) === String(t.dealerId)); });
+        var other = designs.filter(function (d) { return String(d.screenModelId) !== String(m.id) && (!t.tenantId || d.scope !== 'tenant' || String(d.tenantId) === String(t.tenantId)); });
         var opt = function (d, scaled) {
           return '<option value="' + d.id + '"' + (String(d.id) === String(selected) ? ' selected' : '') + '>' + e(d.name) + (scaled ? ' · ' + e(d.modelName) + ' → ölçeklenir' : '') + '</option>';
         };
@@ -244,7 +247,7 @@
     var s = ev.target.closest('[data-model]');
     if (!s) return;
     var body = { modelId: s.dataset.model, designId: s.value || null };
-    if (tplDealerId()) body.dealerId = tplDealerId();
+    if (tplDealerId()) body.tenantId = tplDealerId();
     App.apiRequest('POST', '/api/screen-model-templates', body).then(function () {
       toast('Şablon kaydedildi. Bu ekrandaki bağlı etiketler güncellenmeyi bekliyor.');
       loadPending(); load();
@@ -292,7 +295,7 @@
   });
   $('iGo').addEventListener('click', function () {
     var body = { rows: importRows };
-    if (multiDealer()) body.dealerId = $('iDealer').value;
+    if (multiDealer()) body.tenantId = $('iDealer').value;
     App.setBusy($('iGo'), true);
     App.apiRequest('POST', '/api/products/import', body).then(function (r) {
       var errs = r.errors.length ? '<div class="text-danger small mt-2">' + r.errors.length + ' satır aktarılamadı: ' +
@@ -315,7 +318,7 @@
   App.meReady.then(function (u) {
     me = u;
     var reqs = [];
-    if (me.role === 'super_admin') reqs.push(App.apiRequest('GET', '/api/dealers').then(function (d) { dealers = d; }).catch(function () {}));
+    if (!me.tenantId) reqs.push(App.apiRequest('GET', '/api/tenants').then(function (d) { dealers = d; }).catch(function () {}));
     reqs.push(App.apiRequest('GET', '/api/devices?limit=2000').then(function (r) {
       $('deviceOptions').innerHTML = r.devices.map(function (d) {
         return '<option value="' + e(d.serial) + '">' + e([d.name, d.modelName, d.productName ? '→ ' + d.productName : ''].filter(Boolean).join(' · ')) + '</option>';
@@ -328,9 +331,8 @@
       dealerOptions($('iDealer'));
       $('iDealerWrap').hidden = false;
     }
-    if (me.role === 'super_admin') {
-      dealerOptions($('tplDealer'), 'Merkez varsayılanı (tüm bayiler)');
-      if (dealers.length === 1) $('tplDealer').value = String(dealers[0].id);
+    if (!me.tenantId) {
+      dealerOptions($('tplDealer'), App.isCentral(me) ? 'Merkez varsayılanı (tüm bayiler)' : 'Bayi varsayılanı (tüm müşterilerim)');
       $('tplDealerWrap').hidden = false;
     }
     load();

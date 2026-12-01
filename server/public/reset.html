@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şifre Belirle</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="d-flex flex-column">
+<div class="page page-center"><div class="container container-tight py-4">
+  <form class="card card-md" id="form" autocomplete="off"><div class="card-body">
+    <h2 class="card-title text-center mb-1" id="title"><i class="ti ti-lock me-2"></i>Yeni şifre belirleyin</h2>
+    <p class="text-secondary text-center mb-3" id="who"></p>
+    <div class="alert" id="msg" hidden></div>
+    <div id="fields">
+      <div class="mb-3"><label class="form-label">Yeni şifre</label><input class="form-control" type="password" name="password" required minlength="6" autocomplete="new-password"><div class="form-hint">En az 8 karakter, harf ve rakam içermeli.</div></div>
+      <div class="mb-3"><label class="form-label">Yeni şifre (tekrar)</label><input class="form-control" type="password" name="password2" required autocomplete="new-password"></div>
+      <button class="btn btn-primary w-100" id="btn"><i class="ti ti-check me-2"></i>Kaydet</button>
+    </div>
+  </div></form>
+  <div class="text-center text-secondary mt-3"><a href="/login">Girişe dön</a></div>
+</div></div>
+<script>
+var token = new URLSearchParams(location.search).get('token') || '';
+var purpose = location.pathname === '/invite' ? 'invite' : 'reset';
+var msg = document.getElementById('msg');
+function show(ok, text){ msg.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger'); msg.textContent = text; msg.hidden = false; }
+if (purpose === 'invite') document.getElementById('title').innerHTML = '<i class="ti ti-user-check me-2"></i>Hesabınızı etkinleştirin';
+fetch('/api/auth/token?purpose=' + purpose + '&token=' + encodeURIComponent(token)).then(function(r){
+  if (!r.ok) { document.getElementById('fields').hidden = true; show(false, 'Bağlantı geçersiz veya süresi dolmuş. Yöneticinizden yeni bir bağlantı isteyin.'); return; }
+  return r.json().then(function(d){ document.getElementById('who').textContent = (d.fullName ? d.fullName + ' · ' : '') + d.email; });
+});
+document.getElementById('form').addEventListener('submit', function(e){
+  e.preventDefault();
+  if (this.password.value !== this.password2.value) return show(false, 'Şifreler aynı değil.');
+  var btn = document.getElementById('btn');
+  btn.disabled = true;
+  fetch('/api/auth/reset', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ token: token, password: this.password.value, purpose: purpose }) })
+    .then(function(r){ return (r.headers.get('content-type') || '').indexOf('json') !== -1 ? r.json().then(function(d){ return {ok: r.ok, d: d}; }) : r.text().then(function(t){ return {ok: r.ok, t: t}; }); })
+    .then(function(x){
+      btn.disabled = false;
+      if (!x.ok) return show(false, (x.t || 'Hata').replace(/^HATA:\s*/, ''));
+      document.getElementById('fields').hidden = true;
+      if (x.d && x.d.loggedIn) { show(true, 'Hesabınız etkinleştirildi. Panele yönlendiriliyorsunuz...'); setTimeout(function(){ location.href = '/'; }, 1200); }
+      else show(true, 'Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.');
+    });
+});
+</script>
+</body>
+</html>

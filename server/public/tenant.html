@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firma</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col-auto" id="logoBox"></div>
+    <div class="col"><div class="page-pretitle" id="pre">Firma</div><h2 class="page-title" id="title">...</h2></div>
+    <div class="col-auto ms-auto"><div class="btn-list">
+      <button class="btn" id="impBtn" hidden><i class="ti ti-user-share me-1"></i>Müşteri olarak gir</button>
+      <button class="btn" id="toggleBtn" hidden></button>
+      <button class="btn btn-primary" id="editBtn" data-can="tenant.edit"><i class="ti ti-pencil me-1"></i>Düzenle</button>
+    </div></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-cards mb-3" id="stats"></div>
+    <div class="card">
+      <div class="card-header"><ul class="nav nav-tabs card-header-tabs" data-bs-toggle="tabs">
+        <li class="nav-item"><a href="#tInfo" class="nav-link active" data-bs-toggle="tab"><i class="ti ti-info-circle me-1"></i>Bilgiler</a></li>
+        <li class="nav-item"><a href="#tBranches" class="nav-link" data-bs-toggle="tab"><i class="ti ti-building me-1"></i>Şubeler</a></li>
+        <li class="nav-item"><a href="#tRegions" class="nav-link" data-bs-toggle="tab"><i class="ti ti-map-2 me-1"></i>Bölgeler</a></li>
+        <li class="nav-item" data-can="user.view"><a href="#tUsers" class="nav-link" data-bs-toggle="tab"><i class="ti ti-users me-1"></i>Kullanıcılar</a></li>
+        <li class="nav-item" data-can="tenant.edit"><a href="#tSecurity" class="nav-link" data-bs-toggle="tab"><i class="ti ti-shield-lock me-1"></i>Güvenlik ve Destek</a></li>
+        <li class="nav-item" data-can="tenant.edit"><a href="#tSettings" class="nav-link" data-bs-toggle="tab"><i class="ti ti-adjustments me-1"></i>Firma Ayarları</a></li>
+      </ul></div>
+      <div class="tab-content">
+        <div class="tab-pane active show" id="tInfo"><div class="card-body"><div class="row" id="info"></div></div></div>
+        <div class="tab-pane" id="tBranches">
+          <div class="card-body border-bottom py-2 text-end"><button class="btn btn-sm btn-primary" id="newBranch" data-can="branch.create"><i class="ti ti-plus me-1"></i>Yeni Şube</button></div>
+          <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Şube</th><th>Bölge</th><th>Müdür</th><th>İl</th><th>Gateway</th><th>Etiket</th><th>Durum</th></tr></thead><tbody id="branches"></tbody></table></div>
+        </div>
+        <div class="tab-pane" id="tRegions">
+          <div class="card-body border-bottom py-2 text-end"><button class="btn btn-sm btn-primary" id="newRegion" data-can="branch.edit"><i class="ti ti-plus me-1"></i>Yeni Bölge</button></div>
+          <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Bölge / grup</th><th>Kod</th><th>Şube sayısı</th><th class="w-1"></th></tr></thead><tbody id="regions"></tbody></table></div>
+          <div class="card-body small text-secondary">Bölge (ör. "Ege Bölgesi", "AVM şubeleri"), fiyat ve kampanyaların birden çok şubeye birlikte gönderilmesi ve raporlama için şube grubudur.</div>
+        </div>
+        <div class="tab-pane" id="tUsers">
+          <div class="card-body border-bottom py-2 text-end"><button class="btn btn-sm btn-primary" id="newUser" data-can="user.create"><i class="ti ti-user-plus me-1"></i>Yeni Kullanıcı</button></div>
+          <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Kullanıcı</th><th>Rol</th><th>Şube</th><th>Durum</th><th>Son giriş</th></tr></thead><tbody id="users"></tbody></table></div>
+        </div>
+        <div class="tab-pane" id="tSecurity"><div class="card-body">
+          <form id="secForm" class="row g-3">
+            <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="require_2fa"><span class="form-check-label"><b>Yönetici rollerinde iki adımlı doğrulama zorunlu</b></span></label>
+              <div class="form-hint">Şube müdürü ve üstü roller girişten sonra 2FA kurmadan panele devam edemez.</div></div>
+            <div class="col-12"><hr class="my-1"></div>
+            <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="allow_impersonation"><span class="form-check-label"><b>Bayinin destek için "müşteri olarak giriş" yapmasına onay ver</b></span></label>
+              <div class="form-hint">Bayi, sorunları uzaktan çözmek için firma yöneticisi gibi panele girebilir. Her giriş 60 dakika ile sınırlıdır ve tüm işlemler "bayi → kullanıcı" olarak işlem geçmişine yazılır.</div></div>
+            <div class="col-md-4"><label class="form-label">Onay süresi</label><select class="form-select" name="impersonation_days"><option value="1">1 gün</option><option value="3">3 gün</option><option value="7" selected>7 gün</option><option value="30">30 gün</option><option value="0">Süresiz</option></select></div>
+            <div class="col-md-8 d-flex align-items-end"><span class="small" id="impState"></span></div>
+            <div class="col-12 text-end"><button class="btn btn-primary">Kaydet</button></div>
+          </form>
+        </div></div>
+        <div class="tab-pane" id="tSettings"><div class="card-body">
+          <form id="setForm" class="row g-3">
+            <div class="col-12"><div class="small text-secondary">Firma geneli varsayılanlar; şubeler kendi ayarlarıyla bunları ezebilir.</div></div>
+            <div class="col-md-3"><label class="form-label">Gece güncelleme başlangıcı</label><input class="form-control" type="time" name="uw_start"></div>
+            <div class="col-md-3"><label class="form-label">Bitiş</label><input class="form-control" type="time" name="uw_end"></div>
+            <div class="col-md-3"><label class="form-label">Sessiz saat başlangıcı</label><input class="form-control" type="time" name="qh_start"></div>
+            <div class="col-md-3"><label class="form-label">Bitiş</label><input class="form-control" type="time" name="qh_end"></div>
+            <div class="col-md-3"><label class="form-label">Etiket yenileme sıklığı (dk)</label><input class="form-control" type="number" min="1" name="refreshMinutes"></div>
+            <div class="col-md-3"><label class="form-label">Fiyat yuvarlama</label><select class="form-select" name="priceRounding"><option value="">Yok</option><option value="90">x,90</option><option value="95">x,95</option><option value="99">x,99</option><option value="0">Tam lira</option></select></div>
+            <div class="col-md-3"><label class="form-label">Onay gereken fiyat değişimi (%)</label><input class="form-control" type="number" min="1" max="100" name="approvalPct" placeholder="50"></div>
+            <div class="col-md-3"><label class="form-label">Kur değişim eşiği (%)</label><input class="form-control" type="number" min="0" step="0.1" name="currencyThresholdPct" placeholder="1"><div class="form-hint">Altındaki kur değişiminde etiket yenilenmez.</div></div>
+            <div class="col-md-3"><label class="form-check mt-4"><input class="form-check-input" type="checkbox" name="showVatIncluded"><span class="form-check-label">Fiyatlar KDV dahil gösterilir</span></label></div>
+            <div class="col-12 text-end"><button class="btn btn-primary">Kaydet</button></div>
+          </form>
+        </div></div>
+      </div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
+var id = location.pathname.split('/')[2], t = null, branches = [], regions = [];
+var SECTOR = {market: 'Market / Süpermarket', eczane: 'Eczane', otel: 'Otel', restoran: 'Restoran / Kafe', depo: 'Depo / Lojistik', giyim: 'Giyim', elektronik: 'Elektronik', diger: 'Diğer'};
+function stat(icon, color, label, value, href){
+  return '<div class="col-6 col-md-4 col-xl-2"><a class="card card-sm text-reset" ' + (href ? 'href="' + href + '"' : '') + '><div class="card-body d-flex align-items-center gap-2">' +
+    '<span class="avatar bg-' + color + '-lt"><i class="ti ' + icon + '"></i></span><div><div class="fw-bold">' + value + '</div><div class="small text-secondary">' + label + '</div></div></div></a></div>';
+}
+function lim(n, max){ return n + (max != null ? ' / ' + max : ''); }
+function row(label, v){ return '<div class="col-md-6 mb-2"><div class="small text-secondary">' + label + '</div><div>' + (v ? e(v) : '<span class="text-secondary">-</span>') + '</div></div>'; }
+function renderTenant(){
+  document.title = t.name;
+  $('title').innerHTML = '<i class="ti ti-building-skyscraper me-2"></i>' + e(t.name) + ' ' + App.activeBadge(t.active);
+  $('pre').textContent = (t.dealer_name || '') + ' · ' + (SECTOR[t.sector] || t.sector);
+  $('logoBox').innerHTML = t.logo ? '<img src="' + e(t.logo) + '" style="height:44px;max-width:120px;background:#fff;border-radius:6px;padding:3px">' : '';
+  $('stats').innerHTML = stat('ti-building', 'blue', 'Şube', lim(t.branch_count, t.max_branches)) + stat('ti-router', 'cyan', 'Gateway', lim(t.gateway_count, t.max_gateways), '/gateways?tenantId=' + t.id) +
+    stat('ti-tags', 'green', 'Etiket', lim(t.device_count, t.max_devices), '/devices?tenantId=' + t.id) + stat('ti-shopping-cart', 'orange', 'Ürün', t.product_count, '/products') +
+    stat('ti-users', 'purple', 'Kullanıcı', t.user_count) + stat('ti-map-2', 'teal', 'Bölge', t.region_count);
+  $('info').innerHTML = row('Ticari ünvan', t.legal_name) + row('Vergi dairesi / no', [t.tax_office, t.tax_number].filter(Boolean).join(' / ')) +
+    row('Yetkili', t.contact_name) + row('Telefon / e-posta', [t.phone, t.email].filter(Boolean).join(' · ')) +
+    row('Adres', [t.address, t.district, t.city, t.postal_code].filter(Boolean).join(', ')) + row('Para birimi / dil / saat dilimi', [t.currency, t.language, t.timezone].join(' · ')) +
+    row('KDV oranları', (t.vat_rates || []).map(function(x){ return '%' + x; }).join(', ')) + row('Not', t.notes);
+  var me = currentUser;
+  $('toggleBtn').hidden = !(me.can['tenant.delete'] && !me.tenantId);
+  $('toggleBtn').innerHTML = t.active ? '<i class="ti ti-player-pause me-1"></i>Pasif Yap' : '<i class="ti ti-player-play me-1"></i>Aktif Yap';
+  $('impBtn').hidden = !(me.can['impersonate'] && !me.tenantId && t.impersonationActive);
+  var sf = $('secForm');
+  sf.require_2fa.checked = !!t.require_2fa;
+  sf.allow_impersonation.checked = !!t.allow_impersonation;
+  sf.allow_impersonation.disabled = !!(!me.tenantId && !App.isCentral(me));
+  sf.impersonation_days.disabled = sf.allow_impersonation.disabled;
+  $('impState').innerHTML = t.impersonationActive ? '<span class="badge bg-warning-lt">Onay aktif' + (t.impersonation_until ? ': ' + App.formatDate(t.impersonation_until) + ' tarihine kadar' : ' (süresiz)') + '</span>'
+    : '<span class="text-secondary">Onay yok</span>' + (sf.allow_impersonation.disabled ? ' · onayı sadece müşteri firma verebilir' : '');
+  var s = t.settings || {};
+  App.fillForm($('setForm'), {
+    uw_start: s.updateWindow && s.updateWindow.start, uw_end: s.updateWindow && s.updateWindow.end, qh_start: s.quietHours && s.quietHours.start, qh_end: s.quietHours && s.quietHours.end,
+    refreshMinutes: s.refreshMinutes, priceRounding: s.priceRounding == null ? '' : String(s.priceRounding), approvalPct: s.approvalPct, currencyThresholdPct: s.currencyThresholdPct, showVatIncluded: s.showVatIncluded !== false
+  });
+}
+function renderBranches(){
+  $('branches').innerHTML = branches.length ? branches.map(function(b){
+    return '<tr><td><a href="/branches/' + b.id + '" class="fw-bold">' + e(b.name) + '</a>' + (b.code ? ' <span class="badge bg-secondary-lt mono">' + e(b.code) + '</span>' : '') + '</td><td>' + e(b.region_name || '-') + '</td><td>' + e(b.manager_name || '-') + '</td><td>' + e(b.city || '-') + '</td>' +
+      '<td>' + b.gateway_count + '</td><td>' + b.device_count + '</td><td>' + App.activeBadge(b.active) + '</td></tr>';
+  }).join('') : App.emptyRow(7, 'Şube yok', 'ti-building');
+}
+function renderRegions(){
+  var can = currentUser.can['branch.edit'];
+  $('regions').innerHTML = regions.length ? regions.map(function(r){
+    return '<tr><td class="fw-bold">' + e(r.name) + '</td><td class="mono">' + e(r.code || '-') + '</td><td>' + r.branch_count + '</td><td class="text-nowrap">' +
+      (can ? '<button class="btn btn-sm btn-ghost-primary" data-redit="' + r.id + '"><i class="ti ti-pencil"></i></button><button class="btn btn-sm btn-ghost-danger" data-rdel="' + r.id + '"><i class="ti ti-trash"></i></button>' : '') + '</td></tr>';
+  }).join('') : App.emptyRow(4, 'Bölge yok', 'ti-map-2');
+}
+function loadUsers(){
+  if (!currentUser.can['user.view']) return;
+  App.apiRequest('GET', '/api/users?tenantId=' + id).then(function(list){
+    $('users').innerHTML = list.length ? list.map(function(u){
+      return '<tr><td><div class="fw-bold">' + e(u.full_name || u.login) + '</div><div class="small text-secondary">' + e(u.login) + '</div></td><td>' + App.roleBadge(u.role, u.role_label) + '</td>' +
+        '<td>' + e(u.branch_name || (u.branch_roles.length ? u.branch_roles.map(function(r){ return r.branchName; }).join(', ') : 'tüm şubeler')) + '</td>' +
+        '<td>' + App.activeBadge(u.active) + (u.totp_enabled ? ' <span class="badge bg-green-lt">2FA</span>' : '') + '</td><td>' + (u.last_login_at ? App.formatRelative(u.last_login_at) : 'hiç') + '</td></tr>';
+    }).join('') : App.emptyRow(5, 'Kullanıcı yok', 'ti-users');
+  });
+}
+function load(){
+  return Promise.all([App.apiRequest('GET', '/api/tenants/' + id), App.apiRequest('GET', '/api/branches?tenantId=' + id), App.apiRequest('GET', '/api/regions?tenantId=' + id)]).then(function(r){
+    t = r[0]; branches = r[1]; regions = r[2];
+    renderTenant(); renderBranches(); renderRegions(); loadUsers();
+  });
+}
+$('editBtn').addEventListener('click', function(){ OrgForms.openTenant(t).then(function(r){ if (r) load(); }); });
+$('newBranch').addEventListener('click', function(){ OrgForms.openBranch(null, {tenantId: t.id}).then(function(r){ if (r) load(); }); });
+$('newUser').addEventListener('click', function(){ OrgForms.openUser(null, {tenantId: t.id, dealerId: t.dealer_id, branches: branches}).then(function(r){ if (r) loadUsers(); }); });
+$('newRegion').addEventListener('click', function(){
+  App.prompt('Yeni bölge', 'Bölge / grup adı', '', {hint: 'Örnek: Ege Bölgesi, AVM şubeleri'}).then(function(name){
+    if (name) App.apiRequest('POST', '/api/regions', {tenantId: t.id, name: name}).then(function(){ App.toast('Bölge eklendi.'); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+$('regions').addEventListener('click', function(ev){
+  var b = ev.target.closest('button');
+  if (!b) return;
+  var r = regions.filter(function(x){ return String(x.id) === (b.dataset.redit || b.dataset.rdel); })[0];
+  if (b.dataset.redit) App.prompt('Bölgeyi düzenle', 'Bölge adı', r.name).then(function(name){
+    if (name) App.apiRequest('POST', '/api/regions/' + r.id, {name: name}).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+  if (b.dataset.rdel) App.confirm(r.name + ' bölgesi silinsin mi? Şubeler silinmez, bölgesiz kalır.', {danger: true}).then(function(ok){
+    if (ok) App.apiRequest('DELETE', '/api/regions/' + r.id).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+$('toggleBtn').addEventListener('click', function(){
+  App.confirm(t.active ? t.name + ' pasif yapılsın mı? Firmanın tüm kullanıcılarının oturumu kapanır ve etiket gönderimi durur.' : t.name + ' aktif yapılsın mı?', {danger: t.active}).then(function(ok){
+    if (ok) App.apiRequest('POST', '/api/tenants/' + t.id, {active: !t.active}).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+$('impBtn').addEventListener('click', function(){
+  App.confirm(t.name + ' firma yöneticisi olarak 60 dakikalık destek oturumu açılsın mı? Tüm işlemleriniz kaydedilir.').then(function(ok){
+    if (ok) App.apiRequest('POST', '/api/impersonation/start', {tenantId: t.id}).then(function(){ location.href = '/dashboard'; }).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+$('secForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var f = ev.target, body = {require_2fa: f.require_2fa.checked};
+  if (!f.allow_impersonation.disabled) { body.allow_impersonation = f.allow_impersonation.checked; body.impersonation_days = Number(f.impersonation_days.value); }
+  App.apiRequest('POST', '/api/tenants/' + t.id, body).then(function(){ App.toast('Güvenlik ayarları kaydedildi.'); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
+$('setForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var d = App.formData(ev.target);
+  var settings = {
+    updateWindow: {start: d.uw_start, end: d.uw_end}, quietHours: {start: d.qh_start, end: d.qh_end}, refreshMinutes: d.refreshMinutes || null,
+    priceRounding: d.priceRounding === '' ? null : Number(d.priceRounding), approvalPct: d.approvalPct ? Number(d.approvalPct) : null,
+    currencyThresholdPct: d.currencyThresholdPct ? Number(d.currencyThresholdPct) : null, showVatIncluded: !!d.showVatIncluded
+  };
+  App.apiRequest('POST', '/api/tenants/' + t.id, {settings: settings}).then(function(){ App.toast('Firma ayarları kaydedildi.'); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
+App.meReady.then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+</script>
+</body>
+</html>

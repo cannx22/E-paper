@@ -13,31 +13,27 @@
 <div id="app-sidebar"></div>
 <div class="page-wrapper">
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
-    <div class="col"><div class="page-pretitle">Giriş e-posta ile yapılır; kullanıcılar yalnızca kendi bayi/şube kapsamını görür</div><h2 class="page-title"><i class="ti ti-users me-2"></i>Kullanıcılar</h2></div>
+    <div class="col"><div class="page-pretitle">Giriş e-posta ile yapılır; rol, kullanıcının bayi / firma / şube kapsamıyla birlikte atanır</div><h2 class="page-title"><i class="ti ti-users me-2"></i>Kullanıcılar</h2></div>
     <div class="col-auto ms-auto"><div class="btn-list">
-      <button class="btn" data-bs-toggle="collapse" data-bs-target="#rolesCard"><i class="ti ti-shield me-1"></i>Roller ve Yetkiler</button>
-      <button class="btn btn-primary" id="newBtn" data-can="user.manage"><i class="ti ti-user-plus me-1"></i>Yeni Kullanıcı</button>
+      <a class="btn" href="/roles"><i class="ti ti-shield-lock me-1"></i>Roller ve İzinler</a>
+      <button class="btn btn-primary" id="newBtn" data-can="user.create"><i class="ti ti-user-plus me-1"></i>Yeni Kullanıcı</button>
     </div></div>
   </div></div></div>
   <div class="page-body"><div class="container-xl">
-    <div class="collapse mb-3" id="rolesCard">
-      <div class="card"><div class="card-header"><h3 class="card-title">Roller ve Yetkiler</h3></div>
-        <div class="table-responsive"><table class="table table-vcenter card-table table-sm" id="rolesTable"></table></div>
-      </div>
-    </div>
     <div class="card">
       <div class="card-body border-bottom py-3">
         <div class="row g-2">
-          <div class="col-md-4"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span><input class="form-control" id="fSearch" placeholder="Ad, e-posta, telefon"></div></div>
+          <div class="col-md-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span><input class="form-control" id="fSearch" placeholder="Ad, e-posta, telefon"></div></div>
           <div class="col-md"><select class="form-select" id="fRole"></select></div>
           <div class="col-md" id="fDealerWrap" hidden><select class="form-select" id="fDealer"></select></div>
+          <div class="col-md" id="fTenantWrap"><select class="form-select" id="fTenant"></select></div>
           <div class="col-md" id="fBranchWrap"><select class="form-select" id="fBranch"></select></div>
           <div class="col-md-auto d-flex align-items-center"><span class="small text-secondary" id="countInfo"></span></div>
         </div>
       </div>
       <div class="table-responsive">
         <table class="table table-vcenter card-table table-hover">
-          <thead><tr><th>Kullanıcı</th><th>Rol</th><th>Bayi / Şube</th><th>Durum</th><th>Son giriş</th><th>Ekleyen</th><th class="w-1"></th></tr></thead>
+          <thead><tr><th>Kullanıcı</th><th>Rol</th><th>Kapsam</th><th>Durum</th><th>Son giriş</th><th>Ekleyen</th><th class="w-1"></th></tr></thead>
           <tbody id="body"><tr><td colspan="7" class="text-secondary">Yükleniyor...</td></tr></tbody>
         </table>
       </div>
@@ -49,95 +45,111 @@
 <script src="/static/org-forms.js"></script>
 <script>
 var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
-var users = [], dealers = [], branches = [], isCentral = false;
-var ACTION_LABELS = {
-  'label.send': 'Etiket gönderme', 'gateway.view': 'Gateway görüntüleme', 'gateway.manage': 'Gateway ayarları / komut', 'gateway.claim': 'Gateway sahiplenme (QR)',
-  'gateway.assign': 'Gateway şube atama / cihaz taşıma', 'gateway.disable': 'Gateway devre dışı', 'gateway.register': 'Gateway kayıt / bayiye atama',
-  'device.view': 'Cihaz görüntüleme', 'device.manage': 'Cihaz ekleme / düzenleme', 'inventory.manage': 'Seri no havuzu', 'dealer.view': 'Bayileri görüntüleme',
-  'dealer.manage': 'Bayi yönetimi', 'branch.view': 'Şubeleri görüntüleme', 'branch.manage': 'Şube yönetimi', 'user.view': 'Kullanıcıları görüntüleme',
-  'user.manage': 'Kullanıcı yönetimi', 'audit.view': 'İşlem geçmişi', 'settings.manage': 'Sistem ayarları'
-};
+var users = [], dealers = [], tenants = [], branches = [], isCentral = false;
 
 function statusCell(u){
   var s = App.activeBadge(u.active);
+  if (u.invite_pending) s += ' <span class="badge bg-azure-lt" title="Davet gönderildi, şifre henüz belirlenmedi"><i class="ti ti-mail me-1"></i>davet bekliyor</span>';
   if (u.locked) s += ' <span class="badge bg-red-lt" title="Hatalı denemeler nedeniyle kilitli"><i class="ti ti-lock me-1"></i>kilitli</span>';
   if (u.must_change_password) s += ' <span class="badge bg-yellow-lt" title="İlk girişte şifre değiştirecek">şifre değişecek</span>';
+  if (u.totp_enabled) s += ' <span class="badge bg-green-lt" title="İki adımlı doğrulama açık"><i class="ti ti-shield-check me-1"></i>2FA</span>';
+  if (u.allowed_ips) s += ' <span class="badge bg-secondary-lt" title="' + e(u.allowed_ips) + '"><i class="ti ti-world-lock me-1"></i>IP</span>';
   return s;
 }
 function menu(u){
-  if (!currentUser.can['user.manage'] || u.id === currentUser.id) return u.id === currentUser.id ? '<a class="btn btn-sm" href="/profile">Profilim</a>' : '';
+  var c = currentUser.can;
+  if (u.id === currentUser.id) return '<a class="btn btn-sm" href="/profile">Profilim</a>';
+  if (!c['user.edit'] && !c['user.delete']) return '';
   function it(act, icon, text, cls){ return '<a class="dropdown-item ' + (cls || '') + '" href="#" data-act="' + act + '" data-id="' + u.id + '"><i class="ti ' + icon + ' me-2"></i>' + text + '</a>'; }
   return '<div class="dropdown"><button class="btn btn-sm btn-icon" data-bs-toggle="dropdown"><i class="ti ti-dots-vertical"></i></button><div class="dropdown-menu dropdown-menu-end">' +
-    it('edit', 'ti-pencil', 'Düzenle') + it('password', 'ti-key', 'Şifre Sıfırla') + (u.locked ? it('unlock', 'ti-lock-open', 'Kilidi Aç') : '') +
-    (u.session_count ? it('sessions', 'ti-logout', 'Oturumları Kapat (' + u.session_count + ')') : '') +
-    it('toggle', u.active ? 'ti-user-off' : 'ti-user-check', u.active ? 'Pasif Yap' : 'Aktif Yap') +
-    '<div class="dropdown-divider"></div>' + it('delete', 'ti-trash', 'Sil', 'text-danger') + '</div></div>';
+    (c['user.edit'] ? it('edit', 'ti-pencil', 'Düzenle') + (u.invite_pending ? it('invite', 'ti-mail-forward', 'Daveti yeniden gönder') : it('password', 'ti-key', 'Şifre Sıfırla')) +
+      (u.locked ? it('unlock', 'ti-lock-open', 'Kilidi Aç') : '') + (u.totp_enabled ? it('reset2fa', 'ti-shield-x', '2FA Sıfırla (telefon kayıp)') : '') +
+      (u.session_count ? it('sessions', 'ti-logout', 'Oturumları Kapat (' + u.session_count + ')') : '') +
+      it('toggle', u.active ? 'ti-user-off' : 'ti-user-check', u.active ? 'Pasif Yap' : 'Aktif Yap') : '') +
+    (c['user.delete'] ? '<div class="dropdown-divider"></div>' + it('delete', 'ti-trash', 'Sil', 'text-danger') : '') + '</div></div>';
+}
+function scopeCell(u){
+  if (!u.dealer_name) return '<span class="text-secondary">Merkez</span>';
+  var top = '<a class="text-reset" href="/dealers/' + u.dealer_id + '">' + e(u.dealer_name) + '</a>';
+  if (!u.tenant_id) return top + '<div class="small text-secondary">bayi (tüm müşteriler)</div>';
+  var sub = u.branch_name ? e(u.branch_name)
+    : u.branch_roles.length ? u.branch_roles.map(function(r){ return e(r.branchName) + ': ' + e(r.roleLabel); }).join('<br>')
+      : 'tüm şubeler';
+  return '<a class="text-reset" href="/tenants/' + u.tenant_id + '">' + e(u.tenant_name) + '</a><div class="small text-secondary">' + sub + '</div>';
 }
 function render(){
-  var q = $('fSearch').value.trim().toLocaleLowerCase('tr'), role = $('fRole').value, dealer = $('fDealer').value, branch = $('fBranch').value;
+  var q = $('fSearch').value.trim().toLocaleLowerCase('tr'), role = $('fRole').value, dealer = $('fDealer').value, tenant = $('fTenant').value, branch = $('fBranch').value;
   var list = users.filter(function(u){
-    if (role && u.role !== role) return false;
+    if (role && u.role !== role && !u.branch_roles.some(function(r){ return r.role === role; })) return false;
     if (dealer && String(u.dealer_id) !== dealer) return false;
-    if (branch && String(u.branch_id) !== branch) return false;
+    if (tenant && String(u.tenant_id) !== tenant) return false;
+    if (branch && String(u.branch_id) !== branch && !u.branch_roles.some(function(r){ return String(r.branchId) === branch; })) return false;
     return !q || [u.full_name, u.login, u.phone, u.title].some(function(v){ return v && v.toLocaleLowerCase('tr').indexOf(q) !== -1; });
   });
   $('countInfo').textContent = list.length + ' / ' + users.length + ' kullanıcı';
   $('body').innerHTML = list.length ? list.map(function(u){
     var initials = (u.full_name || u.login || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function(s){ return s[0].toUpperCase(); }).join('');
-    var scope = u.dealer_name ? '<a class="text-reset" href="/dealers/' + u.dealer_id + '">' + e(u.dealer_name) + '</a><div class="small text-secondary">' + e(u.branch_name || (u.role === 'branch_admin' ? '' : 'tüm şubeler')) + '</div>' : '<span class="text-secondary">Merkez</span>';
     return '<tr><td><div class="d-flex align-items-center gap-2"><span class="avatar avatar-sm bg-blue-lt">' + e(initials) + '</span><div class="min-w-0"><div class="fw-bold">' + e(u.full_name || u.login) + '</div>' +
       '<div class="small text-secondary text-truncate">' + e(u.login) + (u.title ? ' · ' + e(u.title) : '') + (u.phone ? ' · ' + e(u.phone) : '') + '</div></div></div></td>' +
-      '<td>' + App.roleBadge(u.role) + '</td><td>' + scope + '</td><td>' + statusCell(u) + '</td>' +
+      '<td>' + App.roleBadge(u.role, u.role_label) + '</td><td>' + scopeCell(u) + '</td><td>' + statusCell(u) + '</td>' +
       '<td title="' + e(App.formatDate(u.last_login_at)) + '">' + (u.last_login_at ? App.formatRelative(u.last_login_at) : '<span class="text-secondary">hiç</span>') + '</td>' +
       '<td class="small text-secondary">' + e(u.created_by_name || u.created_by_email || '-') + '<div>' + App.formatDate(u.created_at) + '</div></td>' +
       '<td>' + menu(u) + '</td></tr>';
   }).join('') : App.emptyRow(7, users.length ? 'Filtreye uyan kullanıcı yok' : 'Kullanıcı yok', 'ti-users');
 }
 function refresh(){ return App.apiRequest('GET', '/api/users').then(function(list){ users = list; render(); }); }
-function ctx(){ return {dealers: dealers, branches: branches, dealerId: isCentral ? ($('fDealer').value ? parseInt($('fDealer').value, 10) : null) : null}; }
+function ctx(){
+  var c = {dealers: dealers, tenants: tenants, branches: branches};
+  if (isCentral && $('fDealer').value) c.dealerId = parseInt($('fDealer').value, 10);
+  if ($('fTenant').value) c.tenantId = parseInt($('fTenant').value, 10);
+  return c;
+}
 
-$('newBtn').addEventListener('click', function(){
-  var c = ctx(); if (!c.dealerId) delete c.dealerId;
-  OrgForms.openUser(null, c).then(function(r){ if (r) refresh(); });
-});
+$('newBtn').addEventListener('click', function(){ OrgForms.openUser(null, ctx()).then(function(r){ if (r) refresh(); }); });
 $('body').addEventListener('click', function(ev){
   var a = ev.target.closest('[data-act]');
   if (!a) return;
   ev.preventDefault();
   var u = users.filter(function(x){ return String(x.id) === a.dataset.id; })[0], base = '/api/users/' + u.id, act = a.dataset.act;
   var name = u.full_name || u.login;
-  if (act === 'edit') return OrgForms.openUser(u, {dealers: dealers, branches: branches}).then(function(r){ if (r) refresh(); });
+  if (act === 'edit') return OrgForms.openUser(u, {dealers: dealers, tenants: tenants, branches: branches}).then(function(r){ if (r) refresh(); });
   if (act === 'password') return OrgForms.resetPassword(u).then(refresh);
+  if (act === 'invite') return App.apiRequest('POST', base + '/invite', {}).then(function(r){
+    App.secret('Davet yeniden gönderildi', [{label: 'E-posta', value: u.email}, {label: 'Davet bağlantısı', value: r.inviteLink}]);
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
   var req = {
     unlock: [name + ' hesabının kilidi açılsın mı?', function(){ return App.apiRequest('POST', base + '/unlock', {}); }],
+    reset2fa: [name + ' için iki adımlı doğrulama sıfırlansın mı? Kullanıcı bir sonraki girişte yeniden kurar.', function(){ return App.apiRequest('POST', base + '/reset-2fa', {}); }],
     sessions: [name + ' kullanıcısının tüm oturumları kapatılsın mı?', function(){ return App.apiRequest('POST', base + '/revoke-sessions', {}); }],
     toggle: [u.active ? name + ' pasif yapılsın mı? Açık oturumları kapanır ve giriş yapamaz.' : name + ' aktif yapılsın mı?', function(){ return App.apiRequest('POST', base + '/active', {active: !u.active}); }],
     'delete': [name + ' kalıcı olarak silinsin mi? İşlem geçmişindeki kayıtları korunur.', function(){ return App.apiRequest('DELETE', base); }]
   }[act];
-  App.confirm(req[0], {danger: act === 'delete' || (act === 'toggle' && u.active)}).then(function(ok){
+  App.confirm(req[0], {danger: act === 'delete' || act === 'reset2fa' || (act === 'toggle' && u.active)}).then(function(ok){
     if (ok) req[1]().then(function(){ App.toast('İşlem tamamlandı.'); refresh(); }).catch(function(err){ App.toast(err.message, 'danger'); });
   });
 });
 ['fSearch', 'fRole', 'fBranch'].forEach(function(id){ $(id).addEventListener(id === 'fSearch' ? 'input' : 'change', render); });
-$('fDealer').addEventListener('change', function(){ fillBranchFilter(); render(); });
-function fillBranchFilter(){
+$('fDealer').addEventListener('change', function(){ fillTenantFilter(); fillBranchFilter(); render(); });
+$('fTenant').addEventListener('change', function(){ fillBranchFilter(); render(); });
+function fillTenantFilter(){
   var d = $('fDealer').value;
-  App.fillSelect('fBranch', branches.filter(function(b){ return !d || String(b.dealer_id) === d; }).map(function(b){ return {id: b.id, name: (isCentral && !d ? b.dealer_name + ' / ' : '') + b.name}; }), 'Tüm şubeler');
+  App.fillSelect('fTenant', tenants.filter(function(t){ return !d || String(t.dealer_id) === d; }).map(function(t){ return {id: t.id, name: (isCentral && !d ? t.dealer_name + ' / ' : '') + t.name}; }), 'Tüm firmalar', App.qs('tenantId'));
+}
+function fillBranchFilter(){
+  var d = $('fDealer').value, t = $('fTenant').value;
+  App.fillSelect('fBranch', branches.filter(function(b){ return (!d || String(b.dealer_id) === d) && (!t || String(b.tenant_id) === t); })
+    .map(function(b){ return {id: b.id, name: (!t ? b.tenant_name + ' / ' : '') + b.name}; }), 'Tüm şubeler');
 }
 
 App.meReady.then(function(me){
-  isCentral = me.role === 'super_admin' || me.role === 'support';
-  App.fillSelect('fRole', Object.keys(App.ROLE_LABELS).map(function(r){ return {id: r, name: App.ROLE_LABELS[r]}; }), 'Tüm roller');
+  isCentral = App.isCentral(me);
   if (me.branchId) $('fBranchWrap').hidden = true;
-  App.apiRequest('GET', '/api/roles').then(function(roles){
-    var actions = Object.keys(ACTION_LABELS);
-    $('rolesTable').innerHTML = '<thead><tr><th>Yetki</th>' + roles.map(function(r){ return '<th class="text-center">' + App.roleBadge(r.id) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      '<tr><td class="text-secondary small">Açıklama</td>' + roles.map(function(r){ return '<td class="small text-secondary" style="min-width:150px">' + e(r.description) + '</td>'; }).join('') + '</tr>' +
-      actions.map(function(a){ return '<tr><td>' + e(ACTION_LABELS[a]) + '</td>' + roles.map(function(r){ return '<td class="text-center">' + (r.actions.indexOf(a) !== -1 ? '<i class="ti ti-check text-success"></i>' : '<i class="ti ti-minus text-secondary"></i>') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody>';
-  });
-  return Promise.all([App.apiRequest('GET', '/api/dealers'), App.apiRequest('GET', '/api/branches')]).then(function(r){
-    dealers = r[0]; branches = r[1];
+  if (me.tenantId) $('fTenantWrap').hidden = true;
+  App.roles().then(function(cat){ App.fillSelect('fRole', cat.roles.map(function(r){ return {id: r.code, name: r.name}; }), 'Tüm roller'); });
+  return Promise.all([App.apiRequest('GET', '/api/dealers'), App.apiRequest('GET', '/api/tenants'), App.apiRequest('GET', '/api/branches')]).then(function(r){
+    dealers = r[0]; tenants = r[1]; branches = r[2];
     if (isCentral){ $('fDealerWrap').hidden = false; App.fillSelect('fDealer', dealers, 'Tüm bayiler', App.qs('dealerId')); }
+    fillTenantFilter();
     fillBranchFilter();
     return refresh();
   });

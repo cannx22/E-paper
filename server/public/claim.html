@@ -24,7 +24,7 @@
             <div class="mb-3"><label class="form-label required">Gateway Kimliği (MAC)</label><input class="form-control mono" id="claimId" required></div>
             <div class="mb-3"><label class="form-label required">Sahiplenme Kodu</label><input class="form-control mono" id="claimCode" required></div>
             <div class="mb-3"><label class="form-label">İsim</label><input class="form-control" id="claimName" maxlength="60" placeholder="Kasa arkası"></div>
-            <div class="mb-3" id="claimBranchWrap"><label class="form-label">Şube</label><select class="form-select" id="claimBranch"></select></div>
+            <div class="mb-3" id="claimBranchWrap"><label class="form-label">Firma / Şube</label><select class="form-select" id="claimBranch"></select></div>
             <button type="submit" class="btn btn-primary w-100" id="claimBtn"><i class="ti ti-check me-1"></i>Hesabıma Ekle</button>
           </form>
           <div id="claimMsg" hidden></div>
@@ -40,16 +40,17 @@ document.getElementById('claimId').value = App.qs('gw') || '';
 document.getElementById('claimCode').value = App.qs('code') || '';
 App.meReady.then(function(me){
   if (me.branchId){ document.getElementById('claimBranchWrap').hidden = true; return; }
-  return App.apiRequest('GET', '/api/branches').then(function(list){
-    App.fillSelect('claimBranch', list.map(function(b){ return {id: b.id, name: b.name}; }), '(şube yok / bayi seviyesi)');
+  return Promise.all([App.apiRequest('GET', '/api/tenants'), App.apiRequest('GET', '/api/branches')]).then(function(r){
+    App.fillSelect('claimBranch', App.placementOptions(r[0], r[1]), me.tenantId ? '(firma geneli)' : '(bayi stoğu - henüz müşteriye atanmadı)');
   });
 });
 document.getElementById('claimForm').addEventListener('submit', function(ev){
   ev.preventDefault();
   var btn = document.getElementById('claimBtn'); App.setBusy(btn, true);
+  var pl = App.parsePlacement(document.getElementById('claimBranch').value);
   App.apiRequest('POST', '/api/gateways/claim', {
     id: document.getElementById('claimId').value, code: document.getElementById('claimCode').value,
-    name: document.getElementById('claimName').value, branchId: document.getElementById('claimBranch').value || null
+    name: document.getElementById('claimName').value, branchId: pl.branchId, tenantId: pl.tenantId || undefined
   }).then(function(g){
     App.showMsg('claimMsg', true, g.name + ' hesabınıza eklendi. Durum: ' + g.statusLabel +
       (g.status === 'awaiting' ? '\nGateway\'i elektriğe takıp WiFi kurulumunu yapın; internete bağlanınca Aktif olacak.' : ''));

@@ -11,7 +11,7 @@ const db = require('../db');
 const auth = require('../auth');
 const queue = require('../queue');
 const hub = require('../gateways');
-const { inScope, isCentral } = require('../permissions');
+const { inScope, isCentral, canAt } = require('../permissions');
 const { fail, HttpError } = require('./util');
 const { loadGateway } = require('./gateways');
 const { SERIAL_RE, normalizeSerial, IMPORT_MAX_ROWS } = require('./devices');
@@ -41,15 +41,17 @@ async function resolveTarget(user, rawSerial, rawGatewayId, cache) {
   const serial = normalizeSerial(rawSerial);
   if (!SERIAL_RE.test(serial)) fail(400, 'Seri numarası 8 haneli olmalı.');
   const device = cache.devices.get(serial) || await db.one(
-    `SELECT dv.id, dv.name, dv.state, dv.dealer_id, dv.branch_id, dv.gateway_id, d.active AS dealer_active
-       FROM devices dv JOIN dealers d ON d.id = dv.dealer_id WHERE dv.id = $1`,
+    `SELECT dv.id, dv.name, dv.state, dv.dealer_id, dv.tenant_id, dv.branch_id, dv.gateway_id, d.active AS dealer_active, t.active AS tenant_active
+       FROM devices dv JOIN dealers d ON d.id = dv.dealer_id LEFT JOIN tenants t ON t.id = dv.tenant_id WHERE dv.id = $1`,
     [serial],
   );
   if (device) {
     cache.devices.set(serial, device);
     if (!inScope(user, device)) fail(404, 'Cihaz bulunamadi.');
+    if (!canAt(user, 'label.send', device.branch_id)) fail(403, 'Bu etiketin subesinde gonderim yetkiniz yok.');
     if (device.state === 'disabled') fail(409, 'Cihaz devre disi.');
     if (device.dealer_active === false) fail(409, 'Cihazin bagli oldugu bayi pasif.');
+    if (device.tenant_active === false) fail(409, 'Cihazin bagli oldugu firma pasif.');
   }
   const gatewayId = rawGatewayId ? String(rawGatewayId).toUpperCase() : (device && device.gateway_id);
   if (!gatewayId) fail(400, device ? 'Cihaz bir gateway\'e atanmamis. Cihazlar sayfasindan gateway secin.' : 'Gateway secilmedi.');
@@ -60,12 +62,14 @@ async function resolveTarget(user, rawSerial, rawGatewayId, cache) {
   }
   if (!gw || !inScope(user, gw)) fail(404, 'Gateway bulunamadi.');
   if (device && gw.dealer_id !== device.dealer_id) fail(400, 'Gateway ile cihaz ayni bayiye ait degil.');
+  if (device && device.tenant_id && gw.tenant_id && gw.tenant_id !== device.tenant_id) fail(400, 'Gateway ile cihaz ayni firmaya ait degil.');
   if (gw.dealer_active === false) fail(409, 'Gateway\'in bagli oldugu bayi pasif.');
   if (gw.state === 'disabled') fail(409, 'Gateway devre disi.');
   if (gw.state !== 'active') fail(409, 'Gateway henuz aktif degil.');
   return {
     serial,
     dealerId: device ? device.dealer_id : gw.dealer_id,
+    tenantId: device ? device.tenant_id : gw.tenant_id,
     branchId: device ? device.branch_id : gw.branch_id,
     gatewayId: gw.id,
     gatewayName: gw.name,
@@ -149,11 +153,14 @@ api.post('/updates', auth.requireApi('label.send'), async (req, res) => {
 // Toplu is olusturur ve isleri kuyruga ekler (etiket ve tasarim gonderimi ortak).
 async function createBatch(user, valid, name, source) {
   const dealers = [...new Set(valid.map((v) => v.dealerId))];
+  const tenants = [...new Set(valid.map((v) => v.tenantId || null))];
+  const branches = [...new Set(valid.map((v) => v.branchId || null))];
   const result = await db.tx(async (c) => {
     const batch = (await c.query(
-      `INSERT INTO update_batches (dealer_id, branch_id, name, source, created_by, username, total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [dealers.length === 1 ? dealers[0] : null, user.branch_id || null, name, source, user.id, user.username, valid.length],
+      `INSERT INTO update_batches (dealer_id, tenant_id, branch_id, name, source, created_by, username, total)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [dealers.length === 1 ? dealers[0] : null, tenants.length === 1 ? tenants[0] : null,
+        user.branch_id || (branches.length === 1 ? branches[0] : null), name, source, user.id, user.username, valid.length],
     )).rows[0];
     await queue.enqueue(c, valid, { batchId: batch.id, priority: 0, user });
     return batch;

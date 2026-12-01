@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şube</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .ztree { list-style: none; padding-left: 0; margin: 0; }
+  .ztree .ztree { padding-left: 1.5rem; border-left: 1px dashed var(--tblr-border-color); margin-left: .6rem; }
+  .ztree li > .zrow { display: flex; align-items: center; gap: .5rem; padding: .3rem .4rem; border-radius: 6px; }
+  .ztree li > .zrow:hover { background: var(--tblr-bg-surface-secondary); }
+  .zrow .zact { margin-left: auto; opacity: .35; }
+  .zrow:hover .zact { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle" id="pre">Şube</div><h2 class="page-title" id="title">...</h2></div>
+    <div class="col-auto ms-auto"><div class="btn-list">
+      <a class="btn" id="devBtn"><i class="ti ti-tags me-1"></i>Etiketler</a>
+      <button class="btn btn-primary" id="editBtn" data-can="branch.edit"><i class="ti ti-pencil me-1"></i>Düzenle</button>
+    </div></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-cards">
+      <div class="col-lg-5">
+        <div class="card mb-3"><div class="card-header"><h3 class="card-title">Şube Bilgileri</h3></div><div class="card-body"><div class="row" id="info"></div></div></div>
+        <div class="card"><div class="card-header"><h3 class="card-title">Şube Ayarları</h3></div><div class="card-body"><div class="row" id="settings"></div></div></div>
+      </div>
+      <div class="col-lg-7">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-layout-grid me-2"></i>Reyon / Koridor / Gondol / Raf</h3>
+            <div class="card-actions"><button class="btn btn-sm btn-primary" id="addRoot" data-can="branch.edit"><i class="ti ti-plus me-1"></i>Reyon ekle</button></div></div>
+          <div class="card-body">
+            <div class="small text-secondary mb-2">Etiketin fiziksel adresi: şube › reyon › koridor › gondol › raf › sıra. Mobilde "etiket nerede?" sorusunun cevabı. Toplu eklemede "Raf 1…10" gibi aralık verin.</div>
+            <div id="tree"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
+var id = location.pathname.split('/')[2], b = null, zones = [];
+var TYPES = [['reyon', 'Reyon / bölüm'], ['koridor', 'Koridor'], ['gondol', 'Gondol'], ['raf', 'Raf'], ['sira', 'Sıra']];
+var NEXT = {reyon: 'koridor', koridor: 'gondol', gondol: 'raf', raf: 'sira', sira: 'sira'};
+var ICON = {reyon: 'ti-category', koridor: 'ti-arrows-horizontal', gondol: 'ti-layout-columns', raf: 'ti-layout-rows', sira: 'ti-point'};
+var LED = {green: 'yeşil', red: 'kırmızı', blue: 'mavi', yellow: 'sarı', white: 'beyaz'};
+function row(label, v){ return '<div class="col-12 mb-2"><div class="small text-secondary">' + label + '</div><div>' + (v ? e(v) : '<span class="text-secondary">-</span>') + '</div></div>'; }
+function render(){
+  document.title = b.name;
+  $('title').innerHTML = '<i class="ti ti-building me-2"></i>' + e(b.name) + (b.code ? ' <span class="badge bg-secondary-lt mono">' + e(b.code) + '</span>' : '') + ' ' + App.activeBadge(b.active);
+  $('pre').innerHTML = '<a href="/tenants/' + b.tenant_id + '">' + e(b.tenant_name) + '</a>' + (b.region_name ? ' · ' + e(b.region_name) : '');
+  $('devBtn').href = '/devices?branchId=' + b.id;
+  var map = b.lat && b.lng ? '<a target="_blank" href="https://www.openstreetmap.org/?mlat=' + b.lat + '&mlon=' + b.lng + '#map=17/' + b.lat + '/' + b.lng + '"><i class="ti ti-map me-1"></i>' + b.lat + ', ' + b.lng + '</a>' : '';
+  $('info').innerHTML = row('Şube müdürü', b.manager_name) + row('Çalışma saatleri', b.opening_hours) + row('ERP şube / depo kodu · fiyat listesi', [b.erp_code, b.price_list_code].filter(Boolean).join(' · ')) +
+    row('İletişim', [b.contact_name, b.phone, b.email].filter(Boolean).join(' · ')) + row('Adres', [b.address, b.district, b.city].filter(Boolean).join(', ')) +
+    '<div class="col-12 mb-2"><div class="small text-secondary">Harita konumu</div><div>' + (map || '<span class="text-secondary">-</span>') + '</div></div>' +
+    '<div class="col-12"><span class="badge bg-blue-lt me-1">' + b.gateway_count + ' gateway</span><span class="badge bg-green-lt me-1">' + b.device_count + ' etiket</span><span class="badge bg-purple-lt">' + b.user_count + ' kullanıcı</span></div>';
+  var s = b.settings || {};
+  $('settings').innerHTML = row('Gece güncelleme penceresi', s.updateWindow ? s.updateWindow.start + ' – ' + s.updateWindow.end : '') + row('Sessiz saatler', s.quietHours ? s.quietHours.start + ' – ' + s.quietHours.end : '') +
+    row('Etiket yenileme sıklığı', s.refreshMinutes ? s.refreshMinutes + ' dk' : '') + row('LED davranışı', s.led ? (LED[s.led.color] || s.led.color) + ', ' + s.led.pattern + ', ' + s.led.seconds + ' sn' : '');
+}
+function renderTree(){
+  var can = currentUser.can['branch.edit'];
+  var kids = function(pid){ return zones.filter(function(z){ return (z.parent_id || null) === pid; }); };
+  var build = function(pid){
+    var list = kids(pid);
+    if (!list.length) return '';
+    return '<ul class="ztree">' + list.map(function(z){
+      return '<li><div class="zrow"><i class="ti ' + ICON[z.type] + ' text-secondary"></i><span class="fw-bold">' + e(z.name) + '</span>' + (z.code ? '<span class="badge bg-secondary-lt mono">' + e(z.code) + '</span>' : '') +
+        '<span class="small text-secondary">' + e(z.type) + '</span>' + (z.device_count ? '<a class="badge bg-green-lt" href="/devices?zoneId=' + z.id + '">' + z.device_count + ' etiket</a>' : '') +
+        (can ? '<span class="zact btn-list"><button class="btn btn-sm btn-ghost-primary" data-add="' + z.id + '" title="Alt konum ekle"><i class="ti ti-plus"></i></button>' +
+          '<button class="btn btn-sm btn-ghost-secondary" data-edit="' + z.id + '" title="Düzenle"><i class="ti ti-pencil"></i></button>' +
+          '<button class="btn btn-sm btn-ghost-danger" data-del="' + z.id + '" title="Sil"><i class="ti ti-trash"></i></button></span>' : '') +
+        '</div>' + build(z.id) + '</li>';
+    }).join('') + '</ul>';
+  };
+  $('tree').innerHTML = build(null) || '<div class="empty py-3"><p class="empty-title">Henüz konum yok</p><p class="empty-subtitle text-secondary">Önce reyonları (Manav, Şarküteri...) ekleyin, sonra altına koridor / raf ekleyin.</p></div>';
+}
+function addZone(parent){
+  var type = parent ? NEXT[parent.type] : 'reyon';
+  var html = '<div class="row g-3">' + (parent ? '<div class="col-12 small text-secondary">Üst konum: <b>' + e(parent.path) + '</b></div>' : '') +
+    '<div class="col-md-5"><label class="form-label">Tip</label><select class="form-select" name="type">' + TYPES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === type ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="col-md-7"><label class="form-label">Ekleme</label><select class="form-select" name="mode"><option value="one">Tek konum</option><option value="range">Toplu (numaralı aralık)</option></select></div>' +
+    '<div class="col-md-8" data-one><label class="form-label">Ad</label><input class="form-control" name="name" placeholder="Manav"></div><div class="col-md-4" data-one><label class="form-label">Kod</label><input class="form-control mono" name="code"></div>' +
+    '<div class="col-md-6" data-range hidden><label class="form-label">Ön ek</label><input class="form-control" name="prefix" value="Raf"></div>' +
+    '<div class="col-md-3" data-range hidden><label class="form-label">Başlangıç</label><input class="form-control" name="from" type="number" value="1"></div>' +
+    '<div class="col-md-3" data-range hidden><label class="form-label">Bitiş</label><input class="form-control" name="to" type="number" value="10"></div></div>';
+  var el = OrgForms.formModal('zoneModal', '<i class="ti ti-plus me-2"></i>Konum ekle', html, 'modal-md');
+  var f = el.querySelector('form');
+  f.mode.onchange = function(){ var r = f.mode.value === 'range'; f.querySelectorAll('[data-one]').forEach(function(x){ x.hidden = r; }); f.querySelectorAll('[data-range]').forEach(function(x){ x.hidden = !r; }); };
+  return OrgForms.runModal(el, function(d){
+    var body = {branchId: b.id, parentId: parent ? parent.id : null, type: d.type};
+    if (d.mode === 'range') { body.prefix = d.prefix; body.from = d.from; body.to = d.to; } else { body.name = d.name; body.code = d.code; }
+    return App.apiRequest('POST', '/api/zones', body);
+  }).then(function(r){ if (r) loadZones(); });
+}
+$('tree').addEventListener('click', function(ev){
+  var btn = ev.target.closest('button');
+  if (!btn) return;
+  var z = zones.filter(function(x){ return String(x.id) === (btn.dataset.add || btn.dataset.edit || btn.dataset.del); })[0];
+  if (btn.dataset.add) addZone(z);
+  if (btn.dataset.edit) App.prompt('Konumu düzenle', 'Ad', z.name).then(function(name){
+    if (name) App.apiRequest('POST', '/api/zones/' + z.id, {name: name}).then(loadZones).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+  if (btn.dataset.del) App.confirm(z.path + ' ve altındaki tüm konumlar silinsin mi? Etiketler silinmez, konumsuz kalır.', {danger: true}).then(function(ok){
+    if (ok) App.apiRequest('DELETE', '/api/zones/' + z.id).then(loadZones).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+$('addRoot').addEventListener('click', function(){ addZone(null); });
+$('editBtn').addEventListener('click', function(){ OrgForms.openBranch(b).then(function(r){ if (r) load(); }); });
+function loadZones(){ return App.apiRequest('GET', '/api/branches/' + id + '/zones').then(function(z){ zones = z; renderTree(); }); }
+function load(){ return App.apiRequest('GET', '/api/branches/' + id).then(function(x){ b = x; render(); return loadZones(); }); }
+App.meReady.then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+</script>
+</body>
+</html>

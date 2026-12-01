@@ -151,6 +151,12 @@ api.post('/settings', auth.requireApi('settings.manage'), async (req, res) => {
     if (!Number.isInteger(n) || n < 1 || n > 24 * 30) fail(400, 'Bekleme suresi 1-720 saat arasi olmali.');
     await settings.set('queue_ttl_hours', n);
   }
+  if (b.require_2fa_admins !== undefined) await settings.set('require_2fa_admins', !!b.require_2fa_admins);
+  if (b.audit_retention_days !== undefined) {
+    const n = Number(b.audit_retention_days);
+    if (!Number.isInteger(n) || n < 30 || n > 3650) fail(400, 'Log saklama suresi 30-3650 gun arasi olmali.');
+    await settings.set('audit_retention_days', n);
+  }
   const after = await settings.all();
   await audit.log(req.user, 'settings.updated', { entityType: 'settings', dealerId: null, branchId: null, details: { before, after } });
   res.json(after);

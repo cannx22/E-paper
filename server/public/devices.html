@@ -163,7 +163,7 @@ function gwOptions(list){ return list.map(function(g){ return {id: g.id, name: (
 function modelOptions(){ return models.map(function(m){ return {id: m.id, name: m.name + ' · ' + m.width_px + '×' + m.height_px}; }); }
 function fillPlacement(prefix, dealerId, keepGateway, keepBranch){
   App.fillSelect($(prefix + 'Gateway'), gwOptions(gatewaysOf(dealerId)), '(gateway yok)', keepGateway);
-  if ($(prefix + 'Branch')) App.fillSelect($(prefix + 'Branch'), branchesOf(dealerId).map(function(b){ return {id: b.id, name: b.name}; }), '(şube yok / bayi seviyesi)', keepBranch);
+  if ($(prefix + 'Branch')) App.fillSelect($(prefix + 'Branch'), branchesOf(dealerId).map(function(b){ return {id: b.id, name: (b.tenant_name ? b.tenant_name + ' / ' : '') + b.name}; }), '(şube yok)', keepBranch);
 }
 
 // ---------- Liste ----------
@@ -200,6 +200,7 @@ function query(offset){
   if ($('fSearch').value.trim()) p.push('q=' + encodeURIComponent($('fSearch').value.trim()));
   if ($('fGateway').value) p.push('gatewayId=' + encodeURIComponent($('fGateway').value));
   if ($('fBranch').value) p.push('branchId=' + encodeURIComponent($('fBranch').value));
+  ['tenantId', 'zoneId'].forEach(function(k){ if (App.qs(k)) p.push(k + '=' + encodeURIComponent(App.qs(k))); });
   if ($('fDealer').value) p.push('dealerId=' + encodeURIComponent($('fDealer').value));
   return '/api/devices?' + p.join('&');
 }
@@ -414,7 +415,7 @@ App.meReady.then(function(me){
   canManage = me.can['device.manage'];
   canSelect = canManage || me.can['label.send'];
   isSuper = me.role === 'super_admin';
-  isCentral = me.role === 'super_admin' || me.role === 'support';
+  isCentral = App.isCentral(me);
   if (!canSelect) document.querySelectorAll('.manage-col').forEach(function(el){ el.hidden = true; });
   if (!isSuper) document.querySelectorAll('.dealer-field').forEach(function(el){ el.hidden = true; });
   if (me.branchId) document.querySelectorAll('.branch-field').forEach(function(el){ el.hidden = true; });

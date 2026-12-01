@@ -3,7 +3,7 @@ const express = require('express');
 const db = require('../db');
 const auth = require('../auth');
 const hub = require('../gateways');
-const { scopeSql, isCentral } = require('../permissions');
+const { scopeSql, isCentral, allowedBranches } = require('../permissions');
 const { optionalId } = require('./util');
 
 const api = express.Router();
@@ -80,18 +80,21 @@ api.get('/dashboard', auth.requireApi(), async (req, res) => {
     counts.dealers = (await db.one('SELECT count(*)::int AS n FROM dealers')).n;
     counts.dealersActive = (await db.one('SELECT count(*)::int AS n FROM dealers WHERE active')).n;
   }
-  // Subelerin kendisi icin kapsam: sube kullanicisi sadece kendi subesini sayar.
+  // Subelerin kendisi icin kapsam: sube kullanicisi sadece kendi subelerini sayar.
   let branchScope = 'TRUE';
   const bParams = [];
   if (!isCentral(user)) {
     bParams.push(user.dealer_id);
-    branchScope = 'dealer_id = $1';
-    if (user.branch_id) {
-      bParams.push(user.branch_id);
-      branchScope += ' AND id = $2';
-    }
+    branchScope = `dealer_id = $${bParams.length}`;
+    if (user.tenant_id) { bParams.push(user.tenant_id); branchScope += ` AND tenant_id = $${bParams.length}`; }
+    const allowed = allowedBranches(user);
+    if (allowed) { bParams.push(allowed); branchScope += ` AND id = ANY($${bParams.length}::bigint[])`; }
   }
   counts.branches = (await db.one(`SELECT count(*)::int AS n FROM branches WHERE ${branchScope}`, bParams)).n;
+  if (!user.tenant_id) {
+    const tParams = [];
+    counts.tenants = (await db.one(`SELECT count(*)::int AS n FROM tenants t WHERE ${isCentral(user) ? 'TRUE' : `t.dealer_id = $${tParams.push(user.dealer_id)}`}`, tParams)).n;
+  }
   const uParams = [];
   counts.users = (await db.one(`SELECT count(*)::int AS n FROM users u WHERE ${scopeSql(user, 'u', uParams)}`, uParams)).n;
   counts.gateways = gateways.length;

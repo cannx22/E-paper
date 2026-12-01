@@ -7,7 +7,11 @@ const gateways = require('./gateways');
 const queue = require('./queue');
 const { importLegacyJson } = require('./db/importLegacy');
 const { HttpError } = require('./routes/util');
-const { can } = require('./permissions');
+const P = require('./permissions');
+const { can } = P;
+const audit = require('./audit');
+const notify = require('./notify');
+const settings = require('./settings');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -18,6 +22,29 @@ const app = express();
 // X-Forwarded-* basliklarindan gelir.
 app.set('trust proxy', true);
 app.disable('x-powered-by');
+// Istek baglami (IP, kullanici): islem loguna otomatik yazilir.
+app.use(audit.middleware);
+// Temel guvenlik basliklari (HSTS sadece HTTPS'te).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+// CSRF: cerezle kimlik dogrulanan durum degistiren API isteklerinde Origin
+// basligi sitenin kendisi olmali (SameSite=Lax cerezine ek koruma).
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (!origin || !req.headers.cookie) return next();
+  try {
+    if (new URL(origin).host !== req.headers.host) return res.status(403).type('text').send('HATA: Gecersiz istek kaynagi.');
+  } catch {
+    return res.status(403).type('text').send('HATA: Gecersiz istek kaynagi.');
+  }
+  next();
+});
 app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 // Tasarim belgeleri gomulu gorsel (logo) icerebildigi icin sinir 6 MB.
 app.use(express.json({ limit: '6mb' }));
@@ -73,6 +100,11 @@ app.get('/gateways/:id', auth.requirePage('gateway.view'), page('gateway.html'))
 app.get('/claim', auth.requirePage('gateway.claim'), page('claim.html'));
 app.get('/dealers', auth.requirePage('dealer.view'), page('dealers.html'));
 app.get('/dealers/:id', auth.requirePage(), page('dealer.html'));
+app.get('/tenants', auth.requirePage('tenant.view'), page('tenants.html'));
+app.get('/tenants/:id', auth.requirePage(), page('tenant.html'));
+app.get('/branches/:id', auth.requirePage('branch.view'), page('branch.html'));
+app.get('/roles', auth.requirePage('user.view'), page('roles.html'));
+app.get('/api-keys', auth.requirePage('integration.manage'), page('api-keys.html'));
 app.get('/branches', auth.requirePage('branch.view'), page('branches.html'));
 app.get('/users', auth.requirePage('user.view'), page('users.html'));
 app.get('/inventory', auth.requirePage('inventory.manage'), page('inventory.html'));
@@ -82,6 +114,7 @@ app.get('/settings', auth.requirePage('settings.manage'), page('settings.html'))
 app.use('/api', session.api);
 app.use('/api', require('./routes/org').api);
 app.use('/api', require('./routes/users').api);
+app.use('/api', require('./routes/access').api);
 app.use('/api', require('./routes/gateways').api);
 app.use('/api', require('./routes/devices').api);
 app.use('/api', require('./routes/labels').api);
@@ -102,6 +135,7 @@ app.use((err, req, res, next) => {
 
 async function start() {
   await db.migrate();
+  await P.syncSystemRoles();
   await importLegacyJson(DATA_DIR);
   await auth.ensureDefaultAdmin();
   await require('./db/seedDesigns').seedDesigns();
@@ -109,6 +143,11 @@ async function start() {
   const server = http.createServer(app);
   gateways.attach(server);
   await queue.start();
+  notify.start();
+  // Denetim kaydi saklama suresi: gunde bir kez eski kayitlari sil.
+  setInterval(async () => {
+    try { await audit.purge(await settings.get('audit_retention_days')); } catch (e) { console.error('[audit]', e.message); }
+  }, 24 * 60 * 60 * 1000).unref();
   server.listen(PORT, () => {
     console.log(`Sunucu ${PORT} portunda calisiyor (gateway WebSocket: /ws/gateway)`);
   });

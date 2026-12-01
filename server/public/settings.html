@@ -37,6 +37,10 @@
           <h3 class="card-title">Güvenlik</h3>
           <div class="mb-2"><label class="form-label">Minimum şifre uzunluğu</label><input class="form-control" name="password_min_length" type="number" min="6" max="64" style="max-width:140px"></div>
           <div class="form-hint">Şifreler ayrıca en az bir harf ve bir rakam içermeli. Art arda 5 hatalı girişte hesap 15 dakika kilitlenir.</div>
+          <label class="form-check form-switch mt-3 mb-1"><input class="form-check-input" type="checkbox" name="require_2fa_admins"><span class="form-check-label">Bayi ve merkez yöneticilerinde iki adımlı doğrulama zorunlu</span></label>
+          <div class="form-hint">Firmalar kendi yöneticileri için bunu Firma → Güvenlik sekmesinden ayrıca açabilir.</div>
+          <div class="mt-3"><label class="form-label">İşlem geçmişi saklama süresi (gün)</label><input class="form-control" name="audit_retention_days" type="number" min="30" max="3650" style="max-width:140px">
+          <div class="form-hint">Denetim kayıtları değiştirilemez; bu süreden eski kayıtlar günde bir kez silinir (öneri: 730 gün = 2 yıl).</div></div>
         </div>
         <div class="card-footer text-end"><button class="btn btn-primary" type="submit">Kaydet</button></div>
       </form>
@@ -62,7 +66,7 @@ App.meReady.then(function(){ return App.apiRequest('GET', '/api/settings'); }).t
 form.addEventListener('submit', function(ev){
   ev.preventDefault();
   var d = App.formData(form);
-  ['password_min_length', 'queue_max_attempts', 'queue_ttl_hours'].forEach(function(k){ d[k] = parseInt(d[k], 10); });
+  ['password_min_length', 'queue_max_attempts', 'queue_ttl_hours', 'audit_retention_days'].forEach(function(k){ d[k] = parseInt(d[k], 10); });
   App.apiRequest('POST', '/api/settings', d).then(function(){ App.toast('Ayarlar kaydedildi.'); setTimeout(function(){ location.reload(); }, 700); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 });

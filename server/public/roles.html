@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roller ve İzinler</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .perm-matrix th.rot { white-space: nowrap; font-size: .72rem; }
+  .perm-matrix td, .perm-matrix th { text-align: center; }
+  .perm-matrix td:first-child, .perm-matrix th:first-child { text-align: left; position: sticky; left: 0; background: var(--tblr-bg-surface); z-index: 1; }
+  .perm-matrix .mod { background: var(--tblr-bg-surface-secondary); font-weight: 600; text-align: left !important; }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">Modül bazlı izinler: görüntüle, oluştur, düzenle, sil, onayla, dışa aktar</div><h2 class="page-title"><i class="ti ti-shield-lock me-2"></i>Roller ve İzinler</h2></div>
+    <div class="col-auto ms-auto"><button class="btn btn-primary" id="newBtn" data-can="role.manage"><i class="ti ti-copy me-1"></i>Rol Oluştur (kopyala ve değiştir)</button></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-cards mb-3" id="roleCards"></div>
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">İzin Matrisi</h3><div class="card-actions small text-secondary">Sütun başlığına tıklayarak özel rolü düzenleyin</div></div>
+      <div class="table-responsive" style="max-height:70vh"><table class="table table-sm table-vcenter card-table perm-matrix" id="matrix"></table></div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); }, cat = null;
+var LEVEL_COLORS = { central: 'purple', dealer: 'blue', tenant: 'teal', branch: 'cyan' };
+
+function render(){
+  var me = currentUser;
+  $('roleCards').innerHTML = cat.roles.map(function(r){
+    var editable = !r.system && me.can['role.manage'];
+    return '<div class="col-md-6 col-xl-4"><div class="card card-sm h-100"><div class="card-body">' +
+      '<div class="d-flex align-items-center gap-2 mb-1">' + App.roleBadge(r.code, r.name) + '<span class="badge bg-' + LEVEL_COLORS[r.level] + '-lt">' + e(r.levelLabel) + '</span>' +
+      (r.panelLogin ? '' : '<span class="badge bg-secondary-lt">panele giremez</span>') + (r.system ? '' : '<span class="badge bg-pink-lt">özel</span>') + '</div>' +
+      '<div class="small text-secondary mb-2">' + e(r.description || '') + '</div><div class="small">' + r.permissions.length + ' izin</div></div>' +
+      '<div class="card-footer d-flex gap-2"><button class="btn btn-sm" data-copy="' + e(r.code) + '"' + (me.can['role.manage'] ? '' : ' hidden') + '><i class="ti ti-copy me-1"></i>Kopyala</button>' +
+      (editable ? '<button class="btn btn-sm" data-edit="' + e(r.code) + '"><i class="ti ti-pencil me-1"></i>Düzenle</button><button class="btn btn-sm btn-ghost-danger ms-auto" data-del="' + e(r.code) + '"><i class="ti ti-trash"></i></button>' : '') +
+      '</div></div></div>';
+  }).join('');
+  var mods = [];
+  cat.permissions.forEach(function(p){ if (mods.indexOf(p.module) === -1) mods.push(p.module); });
+  var head = '<thead><tr><th>İzin</th>' + cat.roles.map(function(r){ return '<th class="rot">' + App.roleBadge(r.code, r.name) + '</th>'; }).join('') + '</tr></thead>';
+  var body = mods.map(function(m){
+    var rows = cat.permissions.filter(function(p){ return p.module === m; });
+    return '<tr><td class="mod" colspan="' + (cat.roles.length + 1) + '">' + e(m) + '</td></tr>' + rows.map(function(p){
+      return '<tr><td><span class="badge bg-secondary-lt me-1">' + e(cat.verbs[p.verb] || p.verb) + '</span>' + e(p.label) + (p.central ? ' <span class="badge bg-purple-lt">merkez</span>' : '') + '<div class="small text-secondary mono">' + e(p.key) + '</div></td>' +
+        cat.roles.map(function(r){ return '<td>' + (r.permissions.indexOf(p.key) !== -1 ? '<i class="ti ti-check text-success"></i>' : '<i class="ti ti-minus text-secondary"></i>') + '</td>'; }).join('') + '</tr>';
+    }).join('');
+  }).join('');
+  $('matrix').innerHTML = head + '<tbody>' + body + '</tbody>';
+}
+
+// Ozel rol penceresi: ad, aciklama, seviye ve izin kutucuklari (modul x eylem).
+function openRole(role, base){
+  var me = currentUser;
+  var isNew = !role;
+  var src = role || base || {};
+  var levels = App.isCentral(me) ? ['central', 'dealer', 'tenant', 'branch'] : me.tenantId ? ['tenant', 'branch'] : ['dealer', 'tenant', 'branch'];
+  var mods = [];
+  cat.permissions.forEach(function(p){ if (mods.indexOf(p.module) === -1) mods.push(p.module); });
+  var html = '<div class="row g-3">' +
+    '<div class="col-md-6"><label class="form-label required">Rol adı</label><input class="form-control" name="name" maxlength="60" required value="' + e(isNew ? (base ? base.name + ' (kopya)' : '') : role.name) + '"></div>' +
+    '<div class="col-md-6"><label class="form-label">Seviye</label><select class="form-select" name="level"' + (isNew ? '' : ' disabled') + '>' +
+    levels.map(function(l){ return '<option value="' + l + '"' + (src.level === l ? ' selected' : '') + '>' + e(cat.levels[l]) + '</option>'; }).join('') + '</select>' +
+    '<div class="form-hint">Kullanıcının hangi seviyede (bayi / firma / şube) yerleşeceği.</div></div>' +
+    '<div class="col-12"><label class="form-label">Açıklama</label><input class="form-control" name="description" maxlength="300" value="' + e(src.description || '') + '"></div>' +
+    '<div class="col-12"><div class="small text-secondary mb-2">Sadece sizin sahip olduğunuz izinler verilebilir.</div>' +
+    mods.map(function(m){
+      var list = cat.permissions.filter(function(p){ return p.module === m && (!p.central || App.isCentral(me)); });
+      if (!list.length) return '';
+      return '<div class="mb-2"><div class="fw-bold small mb-1">' + e(m) + '</div><div class="d-flex flex-wrap gap-3">' + list.map(function(p){
+        var mine = me.can[p.key];
+        return '<label class="form-check form-check-inline m-0' + (mine ? '' : ' opacity-50') + '" title="' + e(p.key) + '"><input class="form-check-input" type="checkbox" data-perm="' + e(p.key) + '"' +
+          ((src.permissions || []).indexOf(p.key) !== -1 && mine ? ' checked' : '') + (mine ? '' : ' disabled') + '><span class="form-check-label">' + e(cat.verbs[p.verb] || '') + ': ' + e(p.label) + '</span></label>';
+      }).join('') + '</div></div>';
+    }).join('') + '</div></div>';
+  var el = OrgForms.formModal('roleModal', isNew ? '<i class="ti ti-copy me-2"></i>Yeni Rol' : '<i class="ti ti-pencil me-2"></i>' + e(role.name), html, 'modal-xl');
+  return OrgForms.runModal(el, function(data, form){
+    var perms = Array.prototype.map.call(form.querySelectorAll('[data-perm]:checked'), function(x){ return x.dataset.perm; });
+    var body = { name: data.name, description: data.description, permissions: perms };
+    if (isNew) { body.level = data.level; if (base) body.basedOn = base.code; }
+    return App.apiRequest('POST', isNew ? '/api/roles' : '/api/roles/' + role.code, body).then(function(r){ App.toast(isNew ? 'Rol oluşturuldu.' : 'Rol kaydedildi.'); return r; });
+  });
+}
+
+function reload(){ return App.apiRequest('GET', '/api/roles').then(function(c){ cat = c; render(); }); }
+$('newBtn').addEventListener('click', function(){ openRole(null, cat.roles.filter(function(r){ return r.code === 'operator'; })[0]).then(function(r){ if (r) reload(); }); });
+$('roleCards').addEventListener('click', function(ev){
+  var b = ev.target.closest('button');
+  if (!b) return;
+  var find = function(code){ return cat.roles.filter(function(r){ return r.code === code; })[0]; };
+  if (b.dataset.copy) openRole(null, find(b.dataset.copy)).then(function(r){ if (r) reload(); });
+  if (b.dataset.edit) openRole(find(b.dataset.edit)).then(function(r){ if (r) reload(); });
+  if (b.dataset.del) App.confirm(find(b.dataset.del).name + ' rolü silinsin mi?', {danger: true}).then(function(ok){
+    if (ok) App.apiRequest('DELETE', '/api/roles/' + b.dataset.del).then(function(){ App.toast('Rol silindi.'); reload(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+  });
+});
+App.meReady.then(reload);
+</script>
+</body>
+</html>

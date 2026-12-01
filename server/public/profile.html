@@ -37,8 +37,31 @@
             <div class="col-md-6"><label class="form-label">Telefon</label><input class="form-control" name="phone" type="tel" maxlength="40"></div>
             <div class="col-md-6"><label class="form-label">Ünvan / Görev</label><input class="form-control" name="title" maxlength="80"></div>
             <div class="col-md-6" id="emailPwWrap" hidden><label class="form-label required">Mevcut şifre</label><input class="form-control" name="currentPassword" type="password" autocomplete="current-password"><div class="form-hint">E-posta değiştirmek için gerekli.</div></div>
+            <div class="col-12"><div class="hr-text hr-text-left my-1">Tercihler</div></div>
+            <div class="col-md-4"><label class="form-label">Dil</label><select class="form-select" name="language">
+              <option value="tr">Türkçe</option><option value="en">English</option><option value="ar">العربية</option><option value="de">Deutsch</option><option value="ru">Русский</option></select></div>
+            <div class="col-md-4"><label class="form-label">Saat dilimi</label><select class="form-select" name="timezone">
+              <option>Europe/Istanbul</option><option>Europe/Berlin</option><option>Europe/London</option><option>Asia/Dubai</option><option>Asia/Baku</option><option>Europe/Moscow</option><option>UTC</option></select></div>
+            <div class="col-md-4"><label class="form-label">Tema</label><select class="form-select" name="theme"><option value="dark">Koyu</option><option value="light">Açık</option></select></div>
           </div></div>
           <div class="card-footer text-end"><button class="btn btn-primary" type="submit">Kaydet</button></div></form>
+        </div>
+
+        <div class="card mb-3" id="twofaCard">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-shield-lock me-2"></i>İki Adımlı Doğrulama (2FA)</h3></div>
+          <div class="card-body" id="twofa"></div>
+        </div>
+
+        <div class="card mb-3" id="notifCard">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-bell me-2"></i>Bildirim Tercihleri</h3></div>
+          <form id="notifForm"><div class="card-body">
+            <p class="text-secondary small">Hangi uyarının hangi kanaldan size ulaşacağını seçin. Panel içi bildirim (zil) her zaman açıktır.</p>
+            <div class="row g-2 mb-3">
+              <div class="col-md-4"><label class="form-label">SMS / WhatsApp numarası</label><input class="form-control" name="phone" placeholder="905xxxxxxxxx"></div>
+              <div class="col-md-4"><label class="form-label">Telegram sohbet kimliği</label><input class="form-control" name="telegramChatId" placeholder="123456789"></div>
+            </div>
+            <div class="table-responsive"><table class="table table-sm table-vcenter"><thead><tr><th>Uyarı</th><th class="text-center">E-posta</th><th class="text-center">SMS</th><th class="text-center">WhatsApp</th><th class="text-center">Telegram</th><th class="text-center">Mobil push</th></tr></thead><tbody id="notifBody"></tbody></table></div>
+          </div><div class="card-footer text-end"><button class="btn btn-primary" type="submit">Kaydet</button></div></form>
         </div>
 
         <div class="card mb-3">
@@ -63,8 +86,32 @@
 </div></div>
 <script src="/vendor/tabler/js/tabler.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/twofa.js"></script>
 <script>
 var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); }, originalEmail = '';
+var ALARMS = [
+  ['gateway_offline', 'Gateway çevrimdışı'], ['update_failed', 'Güncelleme başarısız'], ['device_offline', 'Etiket çevrimdışı'],
+  ['battery_low', 'Pil zayıf'], ['battery_critical', 'Pil kritik'], ['temperature', 'Sıcaklık aşımı'], ['integration_down', 'Entegrasyon ajanı koptu'],
+  ['price_mismatch', 'Fiyat uyuşmazlığı'], ['license_expiring', 'Lisans bitiyor'], ['unbound_device', 'Eşleşmemiş etiket'], ['daily_digest', 'Günlük özet e-postası']
+];
+var CHANNELS = ['email', 'sms', 'whatsapp', 'telegram', 'push'];
+function renderNotif(prefs){
+  $('notifBody').innerHTML = ALARMS.map(function(a){
+    var sel = prefs[a[0]] || (a[0] === 'daily_digest' ? [] : ['push']);
+    return '<tr><td>' + e(a[1]) + '</td>' + CHANNELS.map(function(c){
+      return '<td class="text-center"><input class="form-check-input" type="checkbox" data-alarm="' + a[0] + '" data-ch="' + c + '"' + (sel.indexOf(c) !== -1 ? ' checked' : '') + '></td>';
+    }).join('') + '</tr>';
+  }).join('');
+  $('notifForm').phone.value = prefs.phone || '';
+  $('notifForm').telegramChatId.value = prefs.telegramChatId || '';
+}
+$('notifForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var prefs = { phone: this.phone.value.trim(), telegramChatId: this.telegramChatId.value.trim() };
+  ALARMS.forEach(function(a){ prefs[a[0]] = []; });
+  document.querySelectorAll('[data-alarm]').forEach(function(cb){ if (cb.checked) prefs[cb.dataset.alarm].push(cb.dataset.ch); });
+  App.apiRequest('POST', '/api/me', { notifyPrefs: prefs }).then(function(){ App.toast('Bildirim tercihleri kaydedildi.'); }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
 function device(ua){
   ua = ua || '';
   var os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Bilinmeyen';
@@ -76,7 +123,7 @@ function loadSessions(){
     $('sessionList').innerHTML = list.map(function(s){
       var d = device(s.userAgent);
       return '<div class="list-group-item"><div class="row align-items-center"><div class="col-auto"><i class="ti ' + d.icon + ' fs-1 text-secondary"></i></div>' +
-        '<div class="col"><div>' + e(d.text) + (s.current ? ' <span class="badge bg-green-lt">bu cihaz</span>' : '') + '</div>' +
+        '<div class="col"><div>' + e(d.text) + (s.current ? ' <span class="badge bg-green-lt">bu cihaz</span>' : '') + (s.impersonator ? ' <span class="badge bg-warning-lt">destek: ' + e(s.impersonator) + '</span>' : '') + '</div>' +
         '<div class="small text-secondary">' + e(s.ip || '') + ' · giriş ' + App.formatDate(s.createdAt) + ' · son işlem ' + App.formatRelative(s.lastActivity) + '</div></div>' +
         '<div class="col-auto">' + (s.current ? '' : '<button class="btn btn-sm btn-ghost-danger" data-revoke="' + s.id + '">Kapat</button>') + '</div></div></div>';
     }).join('');
@@ -95,6 +142,7 @@ $('profileForm').querySelector('[name=email]').addEventListener('input', functio
 $('profileForm').addEventListener('submit', function(ev){
   ev.preventDefault();
   var data = App.formData(ev.target);
+  App.setTheme(data.theme);
   App.apiRequest('POST', '/api/me', data).then(function(){ App.toast('Profil kaydedildi.'); setTimeout(function(){ location.reload(); }, 800); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 });
@@ -110,9 +158,11 @@ App.meReady.then(function(me){
   $('avatar').textContent = (me.displayName || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function(s){ return s[0].toUpperCase(); }).join('');
   $('pName').textContent = me.fullName || me.displayName;
   $('pEmail').textContent = me.email || me.username;
-  $('pRole').innerHTML = App.roleBadge(me.role);
-  $('pScope').textContent = me.dealerName ? me.dealerName + (me.branchName ? ' / ' + me.branchName : ' (tüm şubeler)') : 'Merkez';
-  App.fillForm($('profileForm'), {fullName: me.fullName, email: me.email, phone: me.phone, title: me.title});
+  $('pRole').innerHTML = App.roleBadge(me.role, me.roleLabel) + (me.branchRoles || []).map(function(r){ return ' ' + App.roleBadge(r.role, r.roleLabel); }).join('');
+  $('pScope').textContent = [me.dealerName || 'Merkez', me.tenantName, me.branchName].filter(Boolean).join(' / ') + (me.lastLoginAt ? ' · son giriş ' + App.formatDate(me.lastLoginAt) : '');
+  App.fillForm($('profileForm'), {fullName: me.fullName, email: me.email, phone: me.phone, title: me.title, language: me.language, timezone: me.timezone, theme: document.documentElement.getAttribute('data-bs-theme')});
+  if (me.impersonator) { $('twofaCard').hidden = true; } else TwoFA.mount($('twofa'), me);
+  renderNotif(me.notifyPrefs || {});
   if (!me.email) App.toast('Hesabınıza henüz e-posta tanımlı değil. Giriş için e-postanızı ekleyin.', 'warning');
   loadSessions();
 });

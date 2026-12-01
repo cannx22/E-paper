@@ -6,7 +6,9 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "screens": "node test/screens.js"
   },
   "engines": {
     "node": ">=20"
@@ -22,9 +24,14 @@
     "@tabler/icons-webfont": "^3.48.0",
     "express": "^5.2.1",
     "html5-qrcode": "^2.3.8",
+    "nodemailer": "^6.10.1",
     "pg": "^8.23.0",
     "qrcode": "^1.5.4",
     "ws": "^8.18.0",
     "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^18.1.0-beta.16",
+    "puppeteer-core": "^25.19.0"
   }
 }
