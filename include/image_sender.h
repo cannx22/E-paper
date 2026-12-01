@@ -45,6 +45,7 @@ struct ImageSendResult {
     bool statusRead = false;     // alicidan STATUS cevabi alindi mi
     uint8_t rxStatus = IMG_ST_IDLE;
     uint32_t elapsedMs = 0;
+    int quality = -1;            // baglanti kalitesi %0-100
     String message;              // sunucuya "result" olarak gider
 };
 

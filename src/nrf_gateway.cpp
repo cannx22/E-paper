@@ -1,21 +1,26 @@
 #include "nrf_gateway.h"
 #include <RF24.h>
 #include "config.h"
+#include "gw_log.h"
 
 static RF24 radio(NRF_CE_PIN, NRF_CSN_PIN);
+static uint8_t g_channel = 40;
+static const uint8_t HW_RETRIES = 10;
+static uint32_t g_pkts = 0, g_arcSum = 0, g_fails = 0;
 
-bool NrfGateway_Init() {
+bool NrfGateway_Init(uint8_t channel) {
     if (!radio.begin()) {
         return false;
     }
 
-    radio.setChannel(40);                  // nRF24_SetRFChannel(40)
+    g_channel = channel > 125 ? 40 : channel;
+    radio.setChannel(g_channel);           // varsayilan 40 (alicilarla ayni olmali)
     radio.setDataRate(RF24_250KBPS);       // nRF24_SetDataRate(nRF24_DR_250kbps)
     radio.setCRCLength(RF24_CRC_16);       // nRF24_SetCRCScheme(nRF24_CRC_2byte)
     radio.setAddressWidth(NRF_ADDR_LEN);   // nRF24_SetAddrWidth(3)
     radio.setPALevel(RF24_PA_MAX);         // nRF24_SetTXPower(nRF24_TXPWR_0dBm)
     radio.setAutoAck(true);                // nRF24_EnableAA(nRF24_PIPE0)
-    radio.setRetries(9, 10);               // nRF24_SetAutoRetr(nRF24_ARD_2500us, 10) -> (9+1)*250us = 2500us
+    radio.setRetries(9, HW_RETRIES);       // nRF24_SetAutoRetr(nRF24_ARD_2500us, 10) -> (9+1)*250us = 2500us
     radio.enableDynamicPayloads();         // nRF24_SetDynamicPayloadLength(nRF24_DPL_ON)
     radio.enableAckPayload();              // nRF24_SetPayloadWithAck(1)
     radio.stopListening();                 // PTX modu (nRF24_MODE_TX)
@@ -24,9 +29,9 @@ bool NrfGateway_Init() {
 
     // Cipin kendi register'larindan geri okunan gercek durumu yazdir - "ayarladim
     // sandigim" degil, cipin uzerinde fiilen ne oldugunu goruyoruz.
-    Serial.println("--- nRF24 register durumu (chip'ten geri okundu) ---");
+    GwLog.println("--- nRF24 register durumu (chip'ten geri okundu) ---");
     radio.printPrettyDetails();
-    Serial.println("--- nRF24 register durumu sonu ---");
+    GwLog.println("--- nRF24 register durumu sonu ---");
 
     return connected;
 }
@@ -52,9 +57,9 @@ SendResult NrfGateway_SendLabel(const uint8_t payload[TOTAL_LABEL_BYTES], const 
     radio.openWritingPipe(reversedAddr);
     radio.openReadingPipe(0, reversedAddr);
 
-    Serial.println("--- gonderim oncesi register durumu ---");
+    GwLog.println("--- gonderim oncesi register durumu ---");
     radio.printPrettyDetails();
-    Serial.println("--- gonderim oncesi register durumu sonu ---");
+    GwLog.println("--- gonderim oncesi register durumu sonu ---");
 
     uint8_t chunk[1 + NRF_CHUNK_DATA_LEN];
 
@@ -108,9 +113,30 @@ void NrfGateway_FlushRx() {
     radio.flush_rx();
 }
 
+void NrfGateway_SetChannel(uint8_t channel) {
+    if (channel > 125) return;
+    g_channel = channel;
+    radio.setChannel(channel);
+}
+
+uint8_t NrfGateway_Channel() { return g_channel; }
+
+void NrfGateway_ResetStats() { g_pkts = 0; g_arcSum = 0; g_fails = 0; }
+
+int NrfGateway_LinkQuality() {
+    if (g_pkts == 0) return -1;
+    int q = 100 - (int)((g_arcSum * 100) / (g_pkts * HW_RETRIES));
+    q -= (int)(g_fails * 100 / g_pkts);
+    return q < 0 ? 0 : q > 100 ? 100 : q;
+}
+
 bool NrfGateway_Write(const uint8_t *data, uint8_t len, uint8_t *ackBuf, uint8_t *ackLen) {
     if (ackLen) *ackLen = 0;
     bool ok = radio.write(data, len);
+    // ARC: bu paket icin yapilan otomatik yeniden deneme sayisi
+    g_pkts++;
+    g_arcSum += ok ? radio.getARC() : HW_RETRIES;
+    if (!ok) g_fails++;
     // Alicinin ACK payload'u (varsa) RX FIFO'ya duser; sonraki gonderimi
     // tikamamasi icin her durumda tuketilir. Birden fazla varsa sonuncusu kalir.
     while (radio.isAckPayloadAvailable()) {

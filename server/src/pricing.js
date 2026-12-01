@@ -107,11 +107,11 @@ function checkRules(tenantSettings, product, oldPrice, newPrice) {
 // Etikette gorunen fiyat degisti: ilgili etiketler "bekleyen" olur.
 async function markDevices(client, productId, scope, scopeId) {
   if (scope === 'branch') {
-    await client.query('UPDATE devices SET needs_sync = TRUE WHERE product_id = $1 AND branch_id = $2', [productId, scopeId]);
+    await client.query('UPDATE devices SET needs_sync = TRUE WHERE (product_id = $1 OR id IN (SELECT device_id FROM device_products WHERE product_id = $1)) AND branch_id = $2', [productId, scopeId]);
   } else if (scope === 'region') {
-    await client.query('UPDATE devices SET needs_sync = TRUE WHERE product_id = $1 AND branch_id IN (SELECT id FROM branches WHERE region_id = $2)', [productId, scopeId]);
+    await client.query('UPDATE devices SET needs_sync = TRUE WHERE (product_id = $1 OR id IN (SELECT device_id FROM device_products WHERE product_id = $1)) AND branch_id IN (SELECT id FROM branches WHERE region_id = $2)', [productId, scopeId]);
   } else {
-    await client.query('UPDATE devices SET needs_sync = TRUE WHERE product_id = $1', [productId]);
+    await client.query('UPDATE devices SET needs_sync = TRUE WHERE product_id = $1 OR id IN (SELECT device_id FROM device_products WHERE product_id = $1)', [productId]);
   }
 }
 

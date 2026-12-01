@@ -62,6 +62,7 @@ ImageSendResult ImageSender_Send(const uint8_t *blob, size_t len, const uint8_t 
 
     NrfGateway_OpenTarget(targetAddr);
     NrfGateway_FlushRx();
+    NrfGateway_ResetStats();
 
     uint8_t pkt[32];
 
@@ -118,6 +119,7 @@ ImageSendResult ImageSender_Send(const uint8_t *blob, size_t len, const uint8_t 
         if (!r.statusRead) delay(STATUS_RETRY_DELAY_MS);
     }
     r.elapsedMs = millis() - started;
+    r.quality = NrfGateway_LinkQuality();
 
     String info = String(r.packetsSent) + " paket, " + String(len) + " byte, " + String(r.elapsedMs) + " ms";
     if (!r.statusRead) {

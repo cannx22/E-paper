@@ -19,7 +19,18 @@ struct SendResult {
 // SPI + nRF24L01+ donanimini NRF_TRANSMITTER (DEMO_TX_ESB_ACK_PL) projesindeki
 // ayarlarla ayni sekilde baslatir: kanal 40, 250kbps, adres genisligi 3,
 // CRC 2 byte, Enhanced ShockBurst (Auto-ACK) + Dynamic Payload + ACK payload.
-bool NrfGateway_Init();
+bool NrfGateway_Init(uint8_t channel = 40);
+
+// Calisirken kanal degistirir (sunucudan "config"). 0-125.
+void NrfGateway_SetChannel(uint8_t channel);
+uint8_t NrfGateway_Channel();
+
+// ---- Baglanti kalitesi ----
+// nRF24L01+ gercek RSSI olcmez (sadece 1 bit RPD). Her paketten sonra
+// donanimin yaptigi otomatik yeniden deneme sayisi (ARC, 0-10) okunur;
+// kalite = 100 - ortalama ARC * 10, basarisiz paket basina ek ceza.
+void NrfGateway_ResetStats();
+int NrfGateway_LinkQuality();   // ResetStats'tan beri; paket yoksa -1
 
 // payload (TOTAL_LABEL_BYTES) verisini targetAddr (3 byte, ornegin "ESA"/"ESB")
 // adresine NRF_CHUNK_COUNT parca halinde gonderir.

@@ -26,11 +26,37 @@ function normalizeSerial(v) {
   return String(v == null ? '' : v).replace(/\s+/g, '');
 }
 
-const SELECT_DEVICE = `
+// Etiket durumu (liste, filtre ve rozet). Oncelik sirasi:
+//   kayip > devre disi > gonderiliyor > bekliyor > hata > cevrimdisi > pil zayif > eslesmemis > guncel
+// Cevrimdisi: son haberlesme (telemetri / basarili gonderim) device_offline_hours'tan eski.
+const STATUS_LABELS = {
+  lost: 'Kayıp', disabled: 'Devre dışı', updating: 'Güncelleniyor', pending: 'Bekliyor', failed: 'Hata',
+  offline: 'Çevrimdışı', battery_low: 'Pil zayıf', unbound: 'Eşleşmemiş', ok: 'Güncel', new: 'Hiç haberleşmedi',
+};
+function statusSql(cfg) {
+  const off = Math.max(1, Number(cfg.device_offline_hours) || 24);
+  const bat = Math.max(1, Math.min(99, Number(cfg.battery_low_pct) || 20));
+  return `CASE
+    WHEN dv.lost THEN 'lost'
+    WHEN dv.state = 'disabled' THEN 'disabled'
+    WHEN EXISTS (SELECT 1 FROM update_jobs j WHERE j.serial = dv.id AND j.status IN ('sending', 'received')) THEN 'updating'
+    WHEN dv.product_id IS NOT NULL AND (dv.needs_sync OR EXISTS (SELECT 1 FROM update_jobs j WHERE j.serial = dv.id AND j.status = 'queued')) THEN 'pending'
+    WHEN dv.last_update_ok IS FALSE THEN 'failed'
+    WHEN COALESCE(dv.last_seen_at, dv.last_ok_at) < now() - interval '${off} hours' THEN 'offline'
+    WHEN dv.battery_pct IS NOT NULL AND dv.battery_pct < ${bat} THEN 'battery_low'
+    WHEN dv.product_id IS NULL THEN 'unbound'
+    WHEN COALESCE(dv.last_seen_at, dv.last_ok_at) IS NULL THEN 'new'
+    ELSE 'ok' END`;
+}
+
+const SELECT_DEVICE_BASE = `
   SELECT dv.*, m.code AS model_code, m.name AS model_name, m.width_px, m.height_px, m.colors AS model_colors, m.diagonal_in AS model_diagonal,
          d.name AS dealer_name, d.active AS dealer_active, b.name AS branch_name, t.name AS tenant_name,
          g.name AS gateway_name, g.state AS gateway_state, g.fw_version AS gateway_fw,
-         pr.name AS product_name, pr.code AS product_code, z.name AS zone_name
+         pr.name AS product_name, pr.code AS product_code, z.name AS zone_name,
+         m.has_led AS model_has_led, m.has_buttons AS model_has_buttons, m.pages AS model_pages, m.slots AS model_slots,
+         m.battery_type AS model_battery_type, __STATUS__ AS status,
+         (SELECT count(*)::int FROM device_products x WHERE x.device_id = dv.id) AS extra_slots
     FROM devices dv
     LEFT JOIN screen_models m ON m.id = dv.model_id
     LEFT JOIN products pr ON pr.id = dv.product_id
@@ -39,6 +65,11 @@ const SELECT_DEVICE = `
     JOIN dealers d ON d.id = dv.dealer_id
     LEFT JOIN branches b ON b.id = dv.branch_id
     LEFT JOIN gateways g ON g.id = dv.gateway_id`;
+let SELECT_DEVICE = SELECT_DEVICE_BASE.replace('__STATUS__', statusSql(settings.DEFAULTS));
+async function selectDevice() {
+  SELECT_DEVICE = SELECT_DEVICE_BASE.replace('__STATUS__', statusSql(await settings.all()));
+  return SELECT_DEVICE;
+}
 
 function view(dv) {
   return {
@@ -82,6 +113,31 @@ function view(dv) {
     templateId: dv.template_id || null,
     needsSync: !!dv.needs_sync,
     createdAt: dv.created_at,
+    status: dv.status || null,
+    statusLabel: STATUS_LABELS[dv.status] || null,
+    linkQuality: dv.link_quality,
+    rssi: dv.rssi,
+    batteryPct: dv.battery_pct,
+    batteryMv: dv.battery_mv,
+    temperature: dv.temperature != null ? Number(dv.temperature) : null,
+    fwVersion: dv.fw_version,
+    hwRev: dv.hw_rev,
+    lastSeenAt: dv.last_seen_at,
+    currentPage: dv.current_page,
+    wakeIntervalS: dv.wake_interval_s,
+    sleeping: !!dv.sleeping,
+    warrantyStart: dv.warranty_start,
+    warrantyEnd: dv.warranty_end,
+    rmaStatus: dv.rma_status,
+    lost: !!dv.lost,
+    pos: dv.pos || null,
+    autoRoam: dv.auto_roam !== false,
+    hasLed: !!dv.model_has_led,
+    hasButtons: !!dv.model_has_buttons,
+    pages: dv.model_pages || 1,
+    slots: dv.model_slots || 1,
+    batteryType: dv.model_battery_type || null,
+    extraSlots: dv.extra_slots || 0,
   };
 }
 
@@ -133,10 +189,18 @@ async function checkInventoryAndQuota(serials, dealerId, tenantId) {
 async function allocateInventory(client, serials, dealerId, tenantId) {
   await client.query('UPDATE device_inventory SET dealer_id = $2 WHERE serial = ANY($1) AND dealer_id IS NULL', [serials, dealerId]);
   await client.query('UPDATE device_inventory SET tenant_id = $2 WHERE serial = ANY($1)', [serials, tenantId || null]);
+  // Garanti: kurulum tarihinden itibaren havuzdaki garanti suresi (varsayilan 24 ay).
+  await client.query(
+    `UPDATE devices d SET warranty_start = COALESCE(d.warranty_start, current_date),
+            warranty_end = COALESCE(d.warranty_end, (current_date + (COALESCE(i.warranty_months, 24) || ' months')::interval)::date),
+            fw_version = COALESCE(d.fw_version, i.fw_version), hw_rev = COALESCE(d.hw_rev, i.hw_rev)
+       FROM (SELECT s AS serial FROM unnest($1::text[]) s) x
+       LEFT JOIN device_inventory i ON i.serial = x.serial
+      WHERE d.id = x.serial`, [serials]);
 }
 
 async function loadDevice(serial) {
-  return db.one(`${SELECT_DEVICE} WHERE dv.id = $1`, [normalizeSerial(serial)]);
+  return db.one(`${await selectDevice()} WHERE dv.id = $1`, [normalizeSerial(serial)]);
 }
 
 async function loadScopedDevice(req, action) {
@@ -216,6 +280,8 @@ api.get('/screen-models', requireView, async (req, res) => {
   const all = req.query.all === '1' && req.user.role === 'super_admin';
   res.json(await db.many(
     `SELECT m.id, m.code, m.name, m.diagonal_in, m.width_px, m.height_px, m.colors, m.rotation, m.active,
+            m.battery_type, m.battery_mv_full, m.battery_mv_empty, m.temp_min, m.temp_max, m.has_led, m.has_nfc, m.has_buttons,
+            m.pages, m.slots, m.partial_refresh, m.notes,
             (SELECT count(*)::int FROM devices dv WHERE dv.model_id = m.id) AS device_count,
             (SELECT count(*)::int FROM designs ds WHERE ds.screen_model_id = m.id AND NOT ds.archived) AS design_count
        FROM screen_models m ${all ? '' : 'WHERE m.active'} ORDER BY m.diagonal_in, m.colors, m.name`,
@@ -237,12 +303,40 @@ function modelBody(b, current = {}) {
   if (!['bw', 'bwr', 'bwy', 'bwry', 'color'].includes(colors)) fail(400, 'Renk tipi geçersiz.');
   if (![0, 90, 180, 270].includes(rotation)) fail(400, 'Panel yönü 0, 90, 180 veya 270 derece olmalı.');
   if (diag !== null && !(diag > 0 && diag < 100)) fail(400, 'Ekran boyutu (inç) geçersiz.');
-  return { code, name, width, height, diag, colors, rotation, active: b.active !== undefined ? !!b.active : (current.active ?? true) };
+  const intOr = (v, cur, lo, hi, label) => {
+    if (v === undefined) return cur ?? null;
+    if (v === '' || v === null) return null;
+    const n = parseInt(v, 10);
+    if (!(n >= lo && n <= hi)) fail(400, `${label} ${lo}-${hi} arası olmalı.`);
+    return n;
+  };
+  const flag = (v, cur) => (v !== undefined ? !!v : !!cur);
+  const pages = intOr(b.pages, current.pages ?? 1, 1, 8, 'Sayfa sayısı') || 1;
+  const slots = intOr(b.slots, current.slots ?? 1, 1, 12, 'Ürün yeri sayısı') || 1;
+  const ext = {
+    battery_type: b.battery_type !== undefined ? (String(b.battery_type || '').trim().slice(0, 40) || null) : (current.battery_type ?? null),
+    battery_mv_full: intOr(b.battery_mv_full, current.battery_mv_full, 1000, 6000, 'Dolu pil gerilimi (mV)'),
+    battery_mv_empty: intOr(b.battery_mv_empty, current.battery_mv_empty, 1000, 6000, 'Boş pil gerilimi (mV)'),
+    temp_min: intOr(b.temp_min, current.temp_min, -40, 100, 'En düşük sıcaklık'),
+    temp_max: intOr(b.temp_max, current.temp_max, -40, 100, 'En yüksek sıcaklık'),
+    has_led: flag(b.has_led, current.has_led), has_nfc: flag(b.has_nfc, current.has_nfc), has_buttons: flag(b.has_buttons, current.has_buttons),
+    partial_refresh: flag(b.partial_refresh, current.partial_refresh),
+    pages, slots,
+    notes: b.notes !== undefined ? (String(b.notes || '').slice(0, 1000) || null) : (current.notes ?? null),
+  };
+  if (ext.battery_mv_full && ext.battery_mv_empty && ext.battery_mv_full <= ext.battery_mv_empty) fail(400, 'Dolu pil gerilimi boş gerilimden büyük olmalı.');
+  return { code, name, width, height, diag, colors, rotation, active: b.active !== undefined ? !!b.active : (current.active ?? true), ext };
+}
+const EXT_COLS = ['battery_type', 'battery_mv_full', 'battery_mv_empty', 'temp_min', 'temp_max', 'has_led', 'has_nfc', 'has_buttons', 'partial_refresh', 'pages', 'slots', 'notes'];
+async function saveModelExt(id, ext) {
+  await db.query(`UPDATE screen_models SET ${EXT_COLS.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1`, [id, ...EXT_COLS.map((c) => ext[c])]);
 }
 api.post('/screen-models', auth.requireApi('settings.manage'), async (req, res) => {
   const m = modelBody(req.body || {});
   try {
-    const row = await db.one('INSERT INTO screen_models (code, name, diagonal_in, width_px, height_px, colors, rotation) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [m.code, m.name, m.diag, m.width, m.height, m.colors, m.rotation]);
+    let row = await db.one('INSERT INTO screen_models (code, name, diagonal_in, width_px, height_px, colors, rotation) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [m.code, m.name, m.diag, m.width, m.height, m.colors, m.rotation]);
+    await saveModelExt(row.id, m.ext);
+    row = await db.one('SELECT * FROM screen_models WHERE id = $1', [row.id]);
     await audit.log(req.user, 'screen_model.created', { entityType: 'screen_model', entityId: row.id, dealerId: null, branchId: null, message: `${m.name} ${m.width}x${m.height}` });
     res.json(row);
   } catch (err) {
@@ -259,8 +353,10 @@ api.post('/screen-models/:id', auth.requireApi('settings.manage'), async (req, r
     fail(400, 'Bu model tasarım veya cihazlarda kullanılıyor; çözünürlüğü ve renk tipi değiştirilemez. Yeni bir model ekleyin.');
   }
   try {
-    const row = await db.one('UPDATE screen_models SET code = $2, name = $3, diagonal_in = $4, width_px = $5, height_px = $6, colors = $7, active = $8, rotation = $9 WHERE id = $1 RETURNING *',
+    await db.query('UPDATE screen_models SET code = $2, name = $3, diagonal_in = $4, width_px = $5, height_px = $6, colors = $7, active = $8, rotation = $9 WHERE id = $1',
       [cur.id, m.code, m.name, m.diag, m.width, m.height, m.colors, m.active, m.rotation]);
+    await saveModelExt(cur.id, m.ext);
+    const row = await db.one('SELECT * FROM screen_models WHERE id = $1', [cur.id]);
     await audit.log(req.user, 'screen_model.updated', { entityType: 'screen_model', entityId: cur.id, dealerId: null, branchId: null, message: m.name });
     res.json(row);
   } catch (err) {
@@ -299,6 +395,19 @@ api.get('/devices', requireView, async (req, res) => {
   }
   if (req.query.state === 'active' || req.query.state === 'disabled') { params.push(req.query.state); conds.push(`dv.state = $${params.length}`); }
   if (req.query.unbound === '1') conds.push('dv.product_id IS NULL');
+  const sel = await selectDevice();
+  const statusExpr = sel.slice(sel.indexOf('CASE'), sel.indexOf('END AS status') + 3);
+  if (req.query.status) {
+    const sts = String(req.query.status).split(',').filter((x) => STATUS_LABELS[x] || x === 'bound');
+    const parts = sts.map((x) => (x === 'bound' ? 'dv.product_id IS NOT NULL' : `(${statusExpr}) = '${x}'`));
+    if (parts.length) conds.push('(' + parts.join(' OR ') + ')');
+  }
+  if (req.query.batteryBelow) { params.push(parseInt(req.query.batteryBelow, 10) || 0); conds.push(`dv.battery_pct < $${params.length}`); }
+  if (req.query.qualityBelow) { params.push(parseInt(req.query.qualityBelow, 10) || 0); conds.push(`dv.link_quality < $${params.length}`); }
+  if (req.query.fw) { params.push(String(req.query.fw)); conds.push(`dv.fw_version = $${params.length}`); }
+  if (req.query.modelId) { params.push(optionalId(req.query.modelId, 'Model')); conds.push(`dv.model_id = $${params.length}`); }
+  if (req.query.rma === '1') conds.push(`dv.rma_status IN ('open', 'in_repair')`);
+  if (req.query.warrantyExpired === '1') conds.push('dv.warranty_end < current_date');
   if (req.query.q) {
     params.push('%' + String(req.query.q).trim().toLowerCase() + '%');
     conds.push(`(dv.id LIKE $${params.length} OR lower(coalesce(dv.name, '')) LIKE $${params.length})`);
@@ -307,8 +416,18 @@ api.get('/devices', requireView, async (req, res) => {
   const total = (await db.one(`SELECT count(*)::int AS n FROM devices dv WHERE ${where}`, params)).n;
   const limit = Math.min(parseInt(req.query.limit, 10) || 500, 2000);
   const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-  const rows = await db.many(`${SELECT_DEVICE} WHERE ${where} ORDER BY dv.id LIMIT ${limit} OFFSET ${offset}`, params);
-  res.json({ total, limit, offset, devices: rows.map(view) });
+  const rows = await db.many(`${sel} WHERE ${where} ORDER BY dv.id LIMIT ${limit} OFFSET ${offset}`, params);
+  // Durum ozeti (filtre rozetleri icin; durum filtresi haric ayni kapsam)
+  let counts = null;
+  if (req.query.counts === '1') {
+    const cp = [];
+    const cc = [scopeSql(req.user, 'dv', cp)];
+    if (branchId) { cp.push(branchId); cc.push(`dv.branch_id = $${cp.length}`); }
+    if (tenantId) { cp.push(tenantId); cc.push(`dv.tenant_id = $${cp.length}`); }
+    counts = Object.fromEntries((await db.many(
+      `SELECT st, count(*)::int AS n FROM (SELECT ${statusExpr} AS st FROM devices dv WHERE ${cc.join(' AND ')}) x GROUP BY st`, cp)).map((r) => [r.st, r.n]));
+  }
+  res.json({ total, limit, offset, devices: rows.map(view), counts, statusLabels: STATUS_LABELS });
 });
 
 // Detay: cihaz bilgisi + guncelleme ve yonetim gecmisi.
@@ -492,8 +611,8 @@ api.post('/devices-bulk', auth.requireApi('device.view'), async (req, res) => {
   const action = String(req.body.action || '');
   if (!serials.length) fail(400, 'Cihaz secilmedi.');
   if (serials.length > IMPORT_MAX_ROWS) fail(400, `Tek seferde en fazla ${IMPORT_MAX_ROWS} cihaz.`);
-  if (!['assign', 'disable', 'enable', 'delete', 'unbind', 'move'].includes(action)) fail(400, 'Bilinmeyen islem.');
-  const perm = action === 'delete' ? 'device.delete' : action === 'unbind' ? 'device.assign' : 'device.edit';
+  if (!['assign', 'disable', 'enable', 'delete', 'unbind', 'move', 'resend', 'roam_on', 'roam_off'].includes(action)) fail(400, 'Bilinmeyen islem.');
+  const perm = action === 'delete' ? 'device.delete' : action === 'unbind' ? 'device.assign' : action === 'resend' ? 'label.send' : 'device.edit';
   if (!P.can(user, perm)) fail(403, 'Bu islem icin yetkiniz yok.');
 
   const params = [serials];
@@ -518,7 +637,17 @@ api.post('/devices-bulk', auth.requireApi('device.view'), async (req, res) => {
   } else if (action === 'delete') {
     await db.query('DELETE FROM devices WHERE id = ANY($1)', [ids]);
   } else if (action === 'unbind') {
+    await db.query(`UPDATE device_assignments SET unassigned_at = now(), unassigned_by = $2 WHERE device_id = ANY($1) AND unassigned_at IS NULL`, [ids, user.username]);
+    await db.query('DELETE FROM device_products WHERE device_id = ANY($1)', [ids]);
     await db.query('UPDATE devices SET product_id = NULL, needs_sync = FALSE WHERE id = ANY($1)', [ids]);
+  } else if (action === 'resend') {
+    // Etikete ayni goruntuyu yeniden gonder (zorla).
+    const labelsync = require('../labelsync');
+    const r = await labelsync.sync(user, { serials: ids }, { force: true, name: `Yeniden gönderim (${ids.length} etiket)`, source: 'bulk' });
+    await audit.log(user, 'device.bulk_resend', { entityType: 'device', dealerId: targets[0].dealer_id, tenantId: targets[0].tenant_id, message: `${r.queued} etiket kuyruğa alındı` });
+    return res.json({ ok: true, affected: r.queued, skipped: serials.length - r.queued, batchId: r.batchId, details: r.skipped.slice(0, 50) });
+  } else if (action === 'roam_on' || action === 'roam_off') {
+    await db.query('UPDATE devices SET auto_roam = $2 WHERE id = ANY($1)', [ids, action === 'roam_on']);
   } else {
     await db.query('UPDATE devices SET state = $2 WHERE id = ANY($1)', [ids, action === 'disable' ? 'disabled' : 'active']);
   }
@@ -536,4 +665,4 @@ api.delete('/devices/:serial', requireDelete, async (req, res) => {
   res.json({ ok: true });
 });
 
-module.exports = { api, loadDevice, SERIAL_RE, normalizeSerial, IMPORT_MAX_ROWS };
+module.exports = { api, loadDevice, loadScopedDevice, view, SERIAL_RE, normalizeSerial, IMPORT_MAX_ROWS, STATUS_LABELS, allocateInventory, checkInventoryAndQuota, resolvePlacement };

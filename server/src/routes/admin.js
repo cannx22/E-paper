@@ -157,6 +157,19 @@ api.post('/settings', auth.requireApi('settings.manage'), async (req, res) => {
     if (!Number.isInteger(n) || n < 30 || n > 3650) fail(400, 'Log saklama suresi 30-3650 gun arasi olmali.');
     await settings.set('audit_retention_days', n);
   }
+  // Etiket esikleri (Faz C)
+  const INT_SETTINGS = {
+    device_offline_hours: [1, 720, 'Çevrimdışı eşiği 1-720 saat arası olmalı.'],
+    device_lost_days: [1, 365, 'Kayıp eşiği 1-365 gün arası olmalı.'],
+    battery_low_pct: [1, 99, 'Pil uyarı eşiği %1-99 arası olmalı.'],
+    lb_queue_threshold: [1, 100000, 'Yük dengeleme eşiği en az 1 olmalı.'],
+  };
+  for (const [k, [lo, hi, msg]] of Object.entries(INT_SETTINGS)) {
+    if (b[k] === undefined) continue;
+    const n = Number(b[k]);
+    if (!Number.isInteger(n) || n < lo || n > hi) fail(400, msg);
+    await settings.set(k, n);
+  }
   const after = await settings.all();
   await audit.log(req.user, 'settings.updated', { entityType: 'settings', dealerId: null, branchId: null, details: { before, after } });
   res.json(after);

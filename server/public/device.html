@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cihaz</title>
+<title>Etiket</title>
 <script src="/static/theme-boot.js"></script>
 <link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
 <link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
@@ -14,27 +14,37 @@
 <div class="page-wrapper">
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
     <div class="col">
-      <div class="page-pretitle"><a href="/devices" class="text-reset"><i class="ti ti-arrow-left me-1"></i>Cihazlar</a></div>
-      <h2 class="page-title"><i class="ti ti-tag me-2"></i><span class="mono" id="title">...</span><span class="ms-2 fs-3 text-secondary" id="subtitle"></span></h2>
+      <div class="page-pretitle"><a href="/devices" class="text-reset"><i class="ti ti-arrow-left me-1"></i>Etiketler</a></div>
+      <h2 class="page-title"><i class="ti ti-tag me-2"></i><span class="mono" id="title">...</span><span class="ms-2 fs-3 text-secondary" id="subtitle"></span><span class="ms-2" id="statusBadge"></span></h2>
     </div>
     <div class="col-auto ms-auto"><div class="btn-list">
-      <a class="btn btn-primary" id="designLink" data-can="label.send"><i class="ti ti-photo-up me-1"></i>Tasarım Gönder</a>
-      <a class="btn" id="sendLink" data-can="label.send"><i class="ti ti-send me-1"></i>Etiket Gönder</a>
-      <button class="btn" id="toggleBtn" data-can="device.manage"></button>
-      <button class="btn btn-ghost-danger" id="deleteBtn" data-can="device.manage"><i class="ti ti-trash"></i></button>
+      <div class="dropdown" data-can="device.command">
+        <button class="btn btn-primary dropdown-toggle" data-bs-toggle="dropdown"><i class="ti ti-remote me-1"></i>Komut</button>
+        <div class="dropdown-menu dropdown-menu-end" id="cmdMenu"></div>
+      </div>
+      <a class="btn" id="designLink" data-can="label.send"><i class="ti ti-photo-up me-1"></i>Tasarım Gönder</a>
+      <button class="btn" id="resendBtn" data-can="label.send"><i class="ti ti-send me-1"></i>Yeniden Gönder</button>
+      <button class="btn" id="toggleBtn" data-can="device.edit"></button>
+      <button class="btn btn-ghost-danger" id="deleteBtn" data-can="device.delete" title="Sil"><i class="ti ti-trash"></i></button>
     </div></div>
   </div></div></div>
 
   <div class="page-body"><div class="container-xl">
+    <div class="row row-deck row-cards mb-3" id="kpis"></div>
     <div class="row row-cards">
       <div class="col-lg-4">
         <div class="card mb-3">
-          <div class="card-header"><h3 class="card-title">Cihaz Bilgileri</h3></div>
+          <div class="card-header"><h3 class="card-title">Etiket Bilgileri</h3></div>
           <div class="card-body"><dl class="row mb-0" id="info"></dl></div>
         </div>
-        <div class="card">
+        <div class="card mb-3">
           <div class="card-header"><h3 class="card-title">Ekrandaki Son İçerik</h3></div>
           <div class="card-body" id="content"><span class="text-secondary">Yükleniyor...</span></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-antenna me-2 text-secondary"></i>Gören Gateway'ler</h3></div>
+          <div class="list-group list-group-flush" id="sightings"></div>
+          <div class="card-footer small text-secondary">nRF24 gerçek RSSI ölçmez; kalite, gateway'in paket başına yaptığı yeniden deneme sayısından hesaplanır. Etiketin gateway'i çevrimdışı kalırsa (dolaşım açıksa) en iyi kaliteyle gören gateway'e geçer.</div>
         </div>
       </div>
       <div class="col-lg-8">
@@ -44,12 +54,39 @@
           <div class="list-group list-group-flush" id="queueList"></div>
         </div>
         <div class="card">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-history me-2 text-secondary"></i>Güncelleme ve İşlem Geçmişi</h3></div>
-          <div class="table-responsive">
-            <table class="table table-vcenter card-table">
-              <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>İçerik</th><th>Sonuç</th></tr></thead>
-              <tbody id="histBody"><tr><td colspan="5" class="text-secondary">Yükleniyor...</td></tr></tbody>
-            </table>
+          <div class="card-header">
+            <ul class="nav nav-tabs card-header-tabs flex-nowrap overflow-auto" data-bs-toggle="tabs">
+              <li class="nav-item"><a href="#t-layout" class="nav-link active" data-bs-toggle="tab"><i class="ti ti-layout-grid me-1"></i>Ürün / Sayfa</a></li>
+              <li class="nav-item"><a href="#t-cmd" class="nav-link" data-bs-toggle="tab"><i class="ti ti-remote me-1"></i>Komutlar</a></li>
+              <li class="nav-item"><a href="#t-assign" class="nav-link" data-bs-toggle="tab"><i class="ti ti-link me-1"></i>Eşleşmeler</a></li>
+              <li class="nav-item"><a href="#t-events" class="nav-link" data-bs-toggle="tab"><i class="ti ti-activity me-1"></i>Olaylar</a></li>
+              <li class="nav-item"><a href="#t-hist" class="nav-link" data-bs-toggle="tab"><i class="ti ti-history me-1"></i>Geçmiş</a></li>
+              <li class="nav-item"><a href="#t-rma" class="nav-link" data-bs-toggle="tab"><i class="ti ti-tool me-1"></i>RMA</a></li>
+            </ul>
+          </div>
+          <div class="tab-content">
+            <div class="tab-pane active show" id="t-layout"><div class="card-body" id="layout">Yükleniyor...</div></div>
+            <div class="tab-pane" id="t-cmd">
+              <div class="table-responsive"><table class="table table-vcenter card-table">
+                <thead><tr><th>Zaman</th><th>Komut</th><th>Kullanıcı</th><th>Durum</th><th>Mesaj</th><th></th></tr></thead>
+                <tbody id="cmdBody"></tbody></table></div>
+            </div>
+            <div class="tab-pane" id="t-assign">
+              <div class="table-responsive"><table class="table table-vcenter card-table">
+                <thead><tr><th>Yer</th><th>Ürün</th><th>Bağlandı</th><th>Ayrıldı</th></tr></thead>
+                <tbody id="assignBody"></tbody></table></div>
+            </div>
+            <div class="tab-pane" id="t-events">
+              <div class="table-responsive"><table class="table table-vcenter card-table">
+                <thead><tr><th>Zaman</th><th>Olay</th><th>Gateway</th><th>Ayrıntı</th></tr></thead>
+                <tbody id="eventBody"></tbody></table></div>
+            </div>
+            <div class="tab-pane" id="t-hist">
+              <div class="table-responsive"><table class="table table-vcenter card-table">
+                <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>İçerik</th><th>Sonuç</th></tr></thead>
+                <tbody id="histBody"></tbody></table></div>
+            </div>
+            <div class="tab-pane" id="t-rma"><div class="card-body" id="rma"></div></div>
           </div>
         </div>
       </div>
@@ -58,69 +95,211 @@
 </div></div>
 <script src="/vendor/tabler/js/tabler.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/esl.js"></script>
 <script>
 var e = App.escapeHtml;
 var serial = decodeURIComponent(location.pathname.split('/')[2] || '');
-var dev = null;
+var dev = null, tel = null;
 var FIELD_LABELS = {business: 'İşletme', name: 'Ürün', subtitle: 'Alt başlık', price: 'Fiyat', oldPrice: 'Eski fiyat', unit: 'Birim', bottomCode: 'Alt kod', barcode: 'Barkod'};
 var TEMPLATES = {1: 'Standart', 3: 'Ticket', 4: 'Basic'};
-// Tasarim dinamik alanlari (design-render.js FIELDS ile ayni)
 var DESIGN_FIELDS = {isletme: 'İşletme adı', urun_adi: 'Ürün adı', alt_baslik: 'Alt başlık', fiyat: 'Fiyat', eski_fiyat: 'Eski fiyat', birim: 'Birim', barkod: 'Barkod', alt_kod: 'Alt kod', kampanya: 'Kampanya metni', icerik: 'İçindekiler / menü'};
+var EVENT_LABELS = {button: 'Buton', command: 'Komut', roam: 'Gateway değişti (dolaşım)', lost: 'Kayıp olarak işaretlendi', telemetry: 'Telemetri'};
+var CMD_STATUS = {queued: ['Bekliyor', 'yellow'], sent: ['Gönderildi', 'blue'], acked: ['Tamamlandı', 'green'], failed: ['Hata', 'red'], expired: ['Süresi doldu', 'secondary'], cancelled: ['İptal', 'secondary']};
 
 function dt(label, value){ return '<dt class="col-5 text-secondary fw-normal">' + label + '</dt><dd class="col-7">' + value + '</dd>'; }
+function rel(t){ return t ? '<span title="' + e(App.formatDate(t)) + '">' + App.formatRelative(t) + '</span>' : '-'; }
 function contentSummary(f){
   if (!f) return '';
-  // Resim modu: fields = { design: tasarim adi, urun_adi, fiyat, ... }
-  if (f.design) return ['Tasarım: ' + f.design, f.urun_adi, f.fiyat ? f.fiyat + ' ' + (f.birim || '') : ''].filter(Boolean).join(' · ');
+  if (f.design) return ['Tasarım: ' + f.design, f.page > 1 ? 'Sayfa ' + f.page : '', f.urun_adi, f.fiyat ? f.fiyat + ' ' + (f.birim || '') : ''].filter(Boolean).join(' · ');
   return [f.name, f.price ? f.price + ' ' + (f.unit || '') : ''].filter(Boolean).join(' · ');
 }
+function kpi(icon, label, value, sub){
+  return '<div class="col-6 col-md-3"><div class="card card-sm"><div class="card-body d-flex align-items-center gap-3">' +
+    '<span class="avatar bg-primary-lt"><i class="ti ' + icon + '"></i></span><div><div class="text-secondary small">' + label + '</div>' +
+    '<div class="fw-bold">' + value + '</div>' + (sub ? '<div class="small text-secondary">' + sub + '</div>' : '') + '</div></div></div></div>';
+}
 function load(){
-  App.apiRequest('GET', '/api/devices/' + encodeURIComponent(serial)).then(function(d){
+  return App.apiRequest('GET', '/api/devices/' + encodeURIComponent(serial)).then(function(d){
     dev = d;
+    document.title = 'Etiket ' + d.serial;
     document.getElementById('title').textContent = d.serial;
     document.getElementById('subtitle').textContent = d.name || '';
-    document.getElementById('sendLink').href = '/?serial=' + encodeURIComponent(d.serial);
-    // Son gonderilen tasarim varsa onu ac; yoksa bu ekran modelinin tasarimlari.
+    document.getElementById('statusBadge').innerHTML = ESL.statusBadge(d.status);
     document.getElementById('designLink').href = d.designId ? '/designs/' + d.designId + '/edit?send=1&serial=' + encodeURIComponent(d.serial)
       : '/designs' + (d.modelId ? '?modelId=' + d.modelId : '');
-    document.getElementById('toggleBtn').innerHTML = d.state === 'active' ? '<i class="ti ti-player-pause me-1"></i>Devre Dışı Bırak' : '<i class="ti ti-player-play me-1"></i>Etkinleştir';
+    document.getElementById('toggleBtn').innerHTML = d.state === 'active' ? '<i class="ti ti-player-pause me-1"></i>Devre Dışı' : '<i class="ti ti-player-play me-1"></i>Etkinleştir';
+    document.getElementById('kpis').innerHTML =
+      kpi('ti-battery-3', 'Pil', ESL.battery(d.batteryPct, d.batteryMv), d.batteryMv ? d.batteryMv + ' mV' + (d.batteryType ? ' · ' + e(d.batteryType) : '') : (d.batteryType || '')) +
+      kpi('ti-antenna-bars-5', 'Bağlantı kalitesi', ESL.quality(d.linkQuality), d.rssi != null ? d.rssi + ' dBm' : '') +
+      kpi('ti-clock-heart', 'Son haberleşme', rel(d.lastSeenAt || d.lastOkAt), d.wakeIntervalS ? 'aralık ' + d.wakeIntervalS + ' sn' : (d.sleeping ? 'uyku modunda' : '')) +
+      kpi('ti-cpu', 'Firmware', e(d.fwVersion || '-'), (d.temperature != null ? d.temperature + ' °C' : '') + (d.hwRev ? ' · HW ' + e(d.hwRev) : ''));
     document.getElementById('info').innerHTML =
-      dt('Durum', d.state === 'active' ? '<span class="badge bg-green-lt">Aktif</span>' : '<span class="badge bg-secondary-lt">Devre Dışı</span>') +
-      dt('Model', e(d.modelName || '-') + (d.resolution ? '<div class="small text-secondary">' + e(d.resolution) + ' px</div>' : '')) +
+      dt('Durum', ESL.statusBadge(d.status) + (d.state !== 'active' ? ' <span class="badge bg-secondary-lt">Devre dışı</span>' : '')) +
+      dt('Model', e(d.modelName || '-') + (d.resolution ? '<div class="small text-secondary">' + e(d.resolution) + ' px' + (d.pages > 1 ? ' · ' + d.pages + ' sayfa' : '') + (d.slots > 1 ? ' · ' + d.slots + ' ürün yeri' : '') + (d.hasLed ? ' · LED' : '') + (d.hasButtons ? ' · buton' : '') + '</div>' : '')) +
       dt('Gateway', d.gatewayId ? '<a href="/gateways/' + e(d.gatewayId) + '"><span class="status-dot st ' + (d.gatewayOnline ? 'st-active' : 'st-offline') + '"></span>' + e(d.gatewayName) + '</a>' : '<span class="badge bg-yellow-lt">atanmadı</span>') +
-      dt('Bayi', e(d.dealerName)) + dt('Şube', e(d.branchName || '-')) +
-      dt('Son başarılı iletişim', d.lastOkAt ? '<span title="' + e(App.formatDate(d.lastOkAt)) + '">' + App.formatRelative(d.lastOkAt) + '</span>' : '-') +
+      dt('Firma / Şube', e(d.tenantName || d.dealerName || '-') + ' / ' + e(d.branchName || '-')) +
+      dt('Raf / konum', e(d.zoneName || '-') + (d.branchId ? ' <a class="small" href="/branches/' + d.branchId + '/floorplan?serial=' + encodeURIComponent(d.serial) + '">krokide</a>' : '')) +
+      dt('Ürün', d.productId ? '<a href="/products?q=' + encodeURIComponent(d.productCode || d.productName) + '">' + e(d.productName) + '</a>' + (d.extraSlots ? ' <span class="badge bg-azure-lt">+' + d.extraSlots + '</span>' : '') : '<span class="text-secondary">eşleşmemiş</span>') +
+      dt('Ekrandaki sayfa', d.currentPage + (d.pages > 1 ? ' / ' + d.pages : '')) +
+      dt('Dolaşım', '<label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="roamSw"' + (d.autoRoam ? ' checked' : '') + (!currentUser.can['device.edit'] ? ' disabled' : '') + '><span class="form-check-label small">gateway düşerse komşuya geç</span></label>') +
       dt('Son deneme', d.lastUpdateAt ? (d.lastUpdateOk ? '<span class="text-success">Başarılı</span>' : '<span class="text-danger">Hata</span>') + ' · ' + App.formatRelative(d.lastUpdateAt) +
          (!d.lastUpdateOk && d.lastUpdateMessage ? '<div class="small text-danger">' + e(d.lastUpdateMessage.replace(/^HATA:\s*/, '')) + '</div>' : '') : '-') +
+      dt('Garanti', d.warrantyEnd ? (new Date(d.warrantyEnd) >= new Date() ? '<span class="text-success">' : '<span class="text-danger">') + App.formatDate(d.warrantyEnd).slice(0, 10) + ' bitiş</span>' : '-') +
+      (d.rmaStatus && d.rmaStatus !== 'none' ? dt('RMA', '<span class="badge bg-orange-lt">' + e({open: 'Açık', in_repair: 'Tamirde', replaced: 'Değiştirildi', closed: 'Kapandı'}[d.rmaStatus] || d.rmaStatus) + '</span>') : '') +
       dt('Eklenme', App.formatDate(d.createdAt)) + (d.notes ? dt('Not', '<span class="text-pre">' + e(d.notes) + '</span>') : '');
-
-    var c = d.lastContent;
-    if (c && d.lastImageJobId) {
-      var dataKeys = Object.keys(c).filter(function(k){ return k !== 'design' && c[k]; });
-      document.getElementById('content').innerHTML =
-        '<div class="mb-2"><img src="/api/updates/jobs/' + d.lastImageJobId + '/image.png" alt="Ekrandaki görüntü" onload="if(this.clientWidth>=this.naturalWidth)this.style.imageRendering=\'pixelated\'" style="max-width:100%;border:1px solid var(--tblr-border-color);background:#fff"></div>' +
-        '<div class="mb-2"><span class="badge bg-blue-lt"><i class="ti ti-photo me-1"></i>Resim modu</span> ' +
-        (d.designId ? '<a href="/designs/' + d.designId + '/edit">' + e(c.design || 'Tasarım') + '</a>' : e(c.design || '')) + '</div>' +
-        (dataKeys.length ? '<dl class="row mb-0">' + dataKeys.map(function(k){ return dt(e(DESIGN_FIELDS[k] || k), e(c[k])); }).join('') + '</dl>' : '');
-    } else
-    document.getElementById('content').innerHTML = c ? '<div class="mb-2"><span class="badge bg-blue-lt">' + e(TEMPLATES[c.templateID] || 'Şablon ' + c.templateID) + '</span>' +
-      (c.discountEnabled ? ' <span class="badge bg-orange-lt">İndirim</span>' : '') + (c.campaignEnabled ? ' <span class="badge bg-purple-lt">Kampanya</span>' : '') + '</div>' +
-      '<dl class="row mb-0">' + Object.keys(FIELD_LABELS).filter(function(k){ return c[k]; }).map(function(k){ return dt(FIELD_LABELS[k], e(c[k])); }).join('') + '</dl>'
-      : '<div class="text-secondary">Bu cihaza henüz başarılı bir etiket gönderilmedi.</div>';
-
+    var sw = document.getElementById('roamSw');
+    if (sw) sw.onchange = function(){
+      App.apiRequest('POST', '/api/devices/' + serial + '/esl-settings', {autoRoam: sw.checked}).then(function(){ App.toast('Dolaşım ' + (sw.checked ? 'açıldı' : 'kapatıldı') + '.'); })
+        .catch(function(err){ App.toast(err.message, 'danger'); sw.checked = !sw.checked; });
+    };
+    renderContent(d);
     document.getElementById('histBody').innerHTML = d.history.length ? d.history.map(function(h){
       var det = h.details || {};
       var txt = h.action === 'label.send'
         ? e(contentSummary(det.fields)) + (det.before ? '<div class="small text-secondary">önceki: ' + e(contentSummary(det.before)) + '</div>' : '')
         : e(h.message || '');
-      return '<tr><td class="text-nowrap" title="' + e(App.formatDate(h.created_at)) + '">' + App.formatRelative(h.created_at) + '</td><td>' + e(h.username || '-') + '</td>' +
+      return '<tr><td class="text-nowrap">' + rel(h.created_at) + '</td><td>' + e(h.username || '-') + '</td>' +
         '<td>' + e(App.AUDIT_LABELS[h.action] || h.action) + (det.gatewayName ? '<div class="small text-secondary">' + e(det.gatewayName) + '</div>' : '') + '</td>' +
         '<td>' + txt + '</td><td>' + (h.success ? '<span class="badge bg-green-lt">Başarılı</span>' : '<span class="badge bg-red-lt" title="' + e(h.message || '') + '">Hata</span>') + '</td></tr>';
     }).join('') : App.emptyRow(5, 'Henüz kayıt yok', 'ti-history');
+    document.getElementById('cmdMenu').innerHTML = ESL.commandMenu([d.serial]);
   }).catch(function(err){
     document.getElementById('title').textContent = serial;
     document.getElementById('info').innerHTML = '<div class="text-danger">' + e(err.message) + '</div>';
   });
+}
+function renderContent(d){
+  var c = d.lastContent;
+  if (c && d.lastImageJobId) {
+    var dataKeys = Object.keys(c).filter(function(k){ return k !== 'design' && DESIGN_FIELDS[k] && c[k]; });
+    document.getElementById('content').innerHTML =
+      '<div class="mb-2"><img src="/api/updates/jobs/' + d.lastImageJobId + '/image.png" alt="Ekrandaki görüntü" onload="if(this.clientWidth>=this.naturalWidth)this.style.imageRendering=\'pixelated\'" style="max-width:100%;border:1px solid var(--tblr-border-color);background:#fff"></div>' +
+      '<div class="mb-2"><span class="badge bg-blue-lt"><i class="ti ti-photo me-1"></i>Resim modu</span> ' +
+      (d.designId ? '<a href="/designs/' + d.designId + '/edit">' + e(c.design || 'Tasarım') + '</a>' : e(c.design || '')) + '</div>' +
+      (dataKeys.length ? '<dl class="row mb-0">' + dataKeys.map(function(k){ return dt(e(DESIGN_FIELDS[k]), e(c[k])); }).join('') + '</dl>' : '');
+  } else {
+    document.getElementById('content').innerHTML = c ? '<div class="mb-2"><span class="badge bg-blue-lt">' + e(TEMPLATES[c.templateID] || 'Şablon ' + c.templateID) + '</span>' +
+      (c.discountEnabled ? ' <span class="badge bg-orange-lt">İndirim</span>' : '') + (c.campaignEnabled ? ' <span class="badge bg-purple-lt">Kampanya</span>' : '') + '</div>' +
+      '<dl class="row mb-0">' + Object.keys(FIELD_LABELS).filter(function(k){ return c[k]; }).map(function(k){ return dt(FIELD_LABELS[k], e(c[k])); }).join('') + '</dl>'
+      : '<div class="text-secondary">Bu etikete henüz başarılı bir gönderim yapılmadı.</div>';
+  }
+}
+function loadTelemetry(){
+  return App.apiRequest('GET', '/api/devices/' + encodeURIComponent(serial) + '/telemetry').then(function(t){
+    tel = t;
+    document.getElementById('sightings').innerHTML = t.sightings.length ? t.sightings.map(function(s){
+      return '<div class="list-group-item"><div class="d-flex justify-content-between"><a href="/gateways/' + e(s.gatewayId) + '">' + e(s.gatewayName) + '</a>' + ESL.quality(s.quality) + '</div>' +
+        '<div class="small text-secondary">' + (s.current ? '<span class="badge bg-green-lt me-1">bağlı olduğu</span>' : '') + 'son görülme ' + App.formatRelative(s.seenAt) + '</div></div>';
+    }).join('') : '<div class="list-group-item text-secondary">Henüz telemetri yok (gateway firmware 2.5+ ile gelir).</div>';
+    document.getElementById('assignBody').innerHTML = t.assignments.length ? t.assignments.map(function(a){
+      return '<tr><td>' + (a.slot === 1 ? 'Ana ürün' : 'Yer ' + a.slot) + '</td><td>' + e(a.productName || '-') + (a.productCode ? ' <span class="text-secondary small">' + e(a.productCode) + '</span>' : '') + '</td>' +
+        '<td>' + rel(a.assignedAt) + '<div class="small text-secondary">' + e(a.assignedBy || '') + '</div></td><td>' + (a.unassignedAt ? rel(a.unassignedAt) + '<div class="small text-secondary">' + e(a.unassignedBy || '') + '</div>' : '<span class="badge bg-green-lt">güncel</span>') + '</td></tr>';
+    }).join('') : App.emptyRow(4, 'Eşleştirme geçmişi yok', 'ti-link');
+    document.getElementById('eventBody').innerHTML = t.events.length ? t.events.map(function(ev){
+      var p = ev.payload || {}, det = '';
+      if (ev.type === 'button') det = 'Buton ' + (p.button || 1) + ' · ' + e(p.event || '');
+      else if (ev.type === 'roam') det = e(p.from) + ' → ' + e(p.to);
+      else if (ev.type === 'command') det = e(ESL.label(p.type)) + ' · ' + (p.ok ? 'başarılı' : e((p.message || 'hata').replace(/^HATA:\s*/, '')));
+      else det = e(JSON.stringify(p));
+      return '<tr><td class="text-nowrap">' + rel(ev.at) + '</td><td>' + e(EVENT_LABELS[ev.type] || ev.type) + '</td><td class="mono small">' + e(ev.gatewayId || '-') + '</td><td>' + det + '</td></tr>';
+    }).join('') : App.emptyRow(4, 'Olay yok', 'ti-activity');
+    renderRma(t);
+  }).catch(function(){});
+}
+function renderRma(t){
+  var open = t.rma.filter(function(r){ return r.status === 'open' || r.status === 'in_repair'; })[0];
+  var html = '<div class="mb-3">Garanti: ' + (t.warrantyEnd ? App.formatDate(t.warrantyStart).slice(0, 10) + ' – ' + App.formatDate(t.warrantyEnd).slice(0, 10) +
+    (new Date(t.warrantyEnd) >= new Date() ? ' <span class="badge bg-green-lt">garanti kapsamında</span>' : ' <span class="badge bg-red-lt">garanti bitti</span>') : '-') + '</div>';
+  if (!open && currentUser.can['device.edit']) html += '<button class="btn btn-outline-warning mb-3" id="rmaOpen"><i class="ti ti-tool me-1"></i>Arıza Kaydı (RMA) Aç</button>';
+  html += t.rma.length ? '<div class="table-responsive"><table class="table table-vcenter"><thead><tr><th>#</th><th>Açılış</th><th>Arıza</th><th>Durum</th><th>Yeni etiket</th><th></th></tr></thead><tbody>' + t.rma.map(function(r){
+    return '<tr><td>' + r.id + '</td><td>' + rel(r.openedAt) + '<div class="small text-secondary">' + e(r.openedBy || '') + '</div></td><td>' + e(r.reason) + (r.photo ? ' <a href="' + r.photo + '" target="_blank"><i class="ti ti-photo"></i></a>' : '') + '</td>' +
+      '<td><span class="badge bg-orange-lt">' + e(r.statusLabel) + '</span></td><td class="mono">' + (r.replacementSerial ? '<a href="/devices/' + r.replacementSerial + '">' + r.replacementSerial + '</a>' : '-') + '</td>' +
+      '<td>' + (r.status === 'open' || r.status === 'in_repair' ? '<a class="btn btn-sm" href="/rma?id=' + r.id + '">Yönet</a>' : '') + '</td></tr>';
+  }).join('') + '</tbody></table></div>' : '<div class="text-secondary">RMA kaydı yok.</div>';
+  document.getElementById('rma').innerHTML = html;
+  var b = document.getElementById('rmaOpen');
+  if (b) b.onclick = function(){
+    App.dialog({ title: 'Arıza kaydı — ' + serial, okText: 'Kaydı Aç',
+      html: '<label class="form-label">Arıza açıklaması</label><textarea class="form-control mb-2" name="reason" rows="3" required></textarea>' +
+        '<label class="form-label">Fotoğraf (isteğe bağlı)</label><input type="file" class="form-control" name="photo" accept="image/*">',
+      onOk: function(body){
+        var f = body.querySelector('[name=photo]').files[0];
+        var send = function(photo){
+          return App.apiRequest('POST', '/api/devices/' + serial + '/rma', {reason: body.querySelector('[name=reason]').value, photo: photo})
+            .then(function(){ App.toast('RMA kaydı açıldı.'); load(); loadTelemetry(); return true; })
+            .catch(function(err){ App.toast(err.message, 'danger'); return false; });
+        };
+        if (!f) return send(null);
+        return new Promise(function(res){ var r = new FileReader(); r.onload = function(){ res(send(r.result)); }; r.readAsDataURL(f); });
+      }
+    });
+  };
+}
+function loadLayout(){
+  return App.apiRequest('GET', '/api/devices/' + encodeURIComponent(serial) + '/layout').then(function(l){
+    var canAssign = currentUser.can['device.assign'], canEdit = currentUser.can['device.edit'];
+    var html = '<h4 class="mb-2">Ürün yerleri <span class="text-secondary fw-normal small">(' + l.maxSlots + ' yer)</span></h4>' +
+      '<div class="table-responsive mb-3"><table class="table table-sm table-vcenter"><thead><tr><th style="width:90px">Yer</th><th>Ürün</th><th style="width:320px"></th></tr></thead><tbody>';
+    for (var i = 1; i <= l.maxSlots; i++) {
+      var s = l.slots.filter(function(x){ return x.slot === i; })[0];
+      html += '<tr><td>' + (i === 1 ? 'Ana ürün' : 'Yer ' + i) + '</td><td>' + (s ? e(s.productName) + ' <span class="text-secondary small">' + e(s.productCode || '') + '</span>' : '<span class="text-secondary">boş</span>') + '</td><td>' +
+        (canAssign ? '<div class="input-group input-group-sm"><input class="form-control" placeholder="Barkod / ürün kodu" data-slot-in="' + i + '"><button class="btn" data-slot-set="' + i + '">Bağla</button>' +
+        (s ? '<button class="btn btn-ghost-danger" data-slot-clear="' + i + '" title="Kaldır"><i class="ti ti-x"></i></button>' : '') + '</div>' : '') + '</td></tr>';
+    }
+    html += '</tbody></table></div>' + (l.maxSlots > 1 ? '<div class="form-hint mb-3">Ek ürünler şablonda <code>{{urun_adi_2}}</code>, <code>{{fiyat_2}}</code> gibi "_N" sonekli alanlarla gösterilir.</div>' : '');
+    html += '<h4 class="mb-2">Sayfalar <span class="text-secondary fw-normal small">(' + l.maxPages + ' sayfa; ekranda: ' + l.currentPage + ')</span></h4>';
+    if (l.maxPages <= 1) html += '<div class="text-secondary">Bu ekran modeli tek sayfalı.</div>';
+    else {
+      html += '<div class="table-responsive"><table class="table table-sm table-vcenter"><thead><tr><th style="width:90px">Sayfa</th><th>Şablon</th><th style="width:320px"></th></tr></thead><tbody>' +
+        '<tr><td>1</td><td colspan="2" class="text-secondary">Etiketin şablonu (ürün varsayılanı)</td></tr>';
+      for (var p = 2; p <= l.maxPages; p++) {
+        var pg = l.pages.filter(function(x){ return x.page === p; })[0];
+        html += '<tr><td>' + p + '</td><td>' + (pg ? e(pg.templateName || '#' + pg.templateId) : '<span class="text-secondary">yok</span>') + '</td><td>' +
+          (canEdit ? '<select class="form-select form-select-sm" data-page-set="' + p + '"><option value="">— şablon seç —</option></select>' : '') + '</td></tr>';
+      }
+      html += '</tbody></table></div><div class="form-hint">Butonlu etiket sayfalar arasında geçer (ör. sayfa 2 içerik/alerjen). Komut → Sayfa değiştir ile uzaktan da değiştirilebilir.</div>';
+    }
+    var box = document.getElementById('layout');
+    box.innerHTML = html;
+    box.querySelectorAll('[data-slot-set]').forEach(function(b){ b.onclick = function(){
+      var slot = Number(b.getAttribute('data-slot-set')), v = box.querySelector('[data-slot-in="' + slot + '"]').value.trim();
+      if (!v) return;
+      var req = slot === 1 ? App.apiRequest('POST', '/api/devices/' + serial + '/product', /^\d{8,14}$/.test(v) ? {barcode: v} : {code: v})
+        : App.apiRequest('POST', '/api/devices/' + serial + '/slots', {slots: [/^\d{8,14}$/.test(v) ? {slot: slot, barcode: v} : {slot: slot, code: v}]});
+      req.then(function(){ App.toast('Ürün bağlandı.'); refresh(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+    }; });
+    box.querySelectorAll('[data-slot-clear]').forEach(function(b){ b.onclick = function(){
+      var slot = Number(b.getAttribute('data-slot-clear'));
+      var req = slot === 1 ? App.apiRequest('POST', '/api/devices/' + serial + '/product', {}) : App.apiRequest('POST', '/api/devices/' + serial + '/slots', {slots: [{slot: slot}]});
+      req.then(function(){ App.toast('Ürün kaldırıldı.'); refresh(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+    }; });
+    var sels = box.querySelectorAll('[data-page-set]');
+    if (sels.length) App.apiRequest('GET', '/api/designs?modelId=' + (dev && dev.modelId || '')).then(function(ds){
+      var list = Array.isArray(ds) ? ds : ds.designs || [];
+      sels.forEach(function(sel){
+        var p = Number(sel.getAttribute('data-page-set'));
+        var cur = l.pages.filter(function(x){ return x.page === p; })[0];
+        sel.innerHTML = '<option value="">— şablon yok —</option>' + list.map(function(d){ return '<option value="' + d.id + '"' + (cur && cur.templateId === d.id ? ' selected' : '') + '>' + e(d.name) + '</option>'; }).join('');
+        sel.onchange = function(){
+          App.apiRequest('POST', '/api/devices/' + serial + '/pages', {pages: [{page: p, templateId: sel.value || null}]})
+            .then(function(){ App.toast('Sayfa ' + p + ' şablonu kaydedildi; etiket "bekliyor" durumuna geçti.'); refresh(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+        };
+      });
+    });
+  }).catch(function(err){ document.getElementById('layout').innerHTML = '<div class="text-danger">' + e(err.message) + '</div>'; });
+}
+function loadCommands(){
+  return App.apiRequest('GET', '/api/devices/' + encodeURIComponent(serial) + '/commands').then(function(list){
+    document.getElementById('cmdBody').innerHTML = list.length ? list.map(function(c){
+      var st = CMD_STATUS[c.status] || [c.status, 'secondary'];
+      return '<tr><td class="text-nowrap">' + rel(c.createdAt) + '</td><td>' + e(c.typeLabel) + (ESL.describe(c.type, c.payload) ? '<div class="small text-secondary">' + e(ESL.describe(c.type, c.payload)) + '</div>' : '') + '</td>' +
+        '<td>' + e(c.username || '-') + '</td><td><span class="badge bg-' + st[1] + '-lt">' + st[0] + '</span>' + (c.attempts > 1 ? ' <span class="small text-secondary">' + c.attempts + ' deneme</span>' : '') + '</td>' +
+        '<td class="small">' + e((c.message || '').replace(/^HATA:\s*/, '')) + '</td><td>' + (c.status === 'queued' ? '<button class="btn btn-sm btn-ghost-danger" data-cancel="' + c.id + '">İptal</button>' : '') + '</td></tr>';
+    }).join('') : App.emptyRow(6, 'Komut gönderilmedi', 'ti-remote');
+    document.querySelectorAll('[data-cancel]').forEach(function(b){ b.onclick = function(){
+      App.apiRequest('POST', '/api/device-commands/' + b.getAttribute('data-cancel') + '/cancel').then(loadCommands).catch(function(err){ App.toast(err.message, 'danger'); });
+    }; });
+  }).catch(function(){});
 }
 function loadQueue(){
   App.apiRequest('GET', '/api/updates/jobs?status=active&serial=' + encodeURIComponent(serial)).then(function(list){
@@ -133,18 +312,31 @@ function loadQueue(){
     }).join('');
   }).catch(function(){});
 }
+function refresh(){ load(); loadTelemetry(); loadLayout(); loadCommands(); loadQueue(); }
+document.getElementById('cmdMenu').addEventListener('click', function(ev){
+  var a = ev.target.closest('[data-cmd]');
+  if (!a) return;
+  ev.preventDefault();
+  ESL.commandDialog([serial], a.getAttribute('data-cmd'), {maxPage: dev && dev.pages}).then(function(r){ if (r) { loadCommands(); load(); loadTelemetry(); } });
+});
+document.getElementById('resendBtn').addEventListener('click', function(){
+  App.apiRequest('POST', '/api/devices-bulk', {serials: [serial], action: 'resend'}).then(function(r){
+    App.toast(r.affected ? 'Etiket yeniden gönderim için sıraya alındı.' : 'Gönderilemedi: ' + ((r.details && r.details[0] && r.details[0].message) || 'ürün bağlı değil'), r.affected ? 'success' : 'warning');
+    loadQueue();
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
 document.getElementById('toggleBtn').addEventListener('click', function(){
   var next = dev.state === 'active' ? 'disabled' : 'active';
-  App.apiRequest('POST', '/api/devices/' + serial, {state: next}).then(function(){ App.toast(next === 'active' ? 'Cihaz etkinleştirildi.' : 'Cihaz devre dışı bırakıldı.'); load(); })
+  App.apiRequest('POST', '/api/devices/' + serial, {state: next}).then(function(){ App.toast(next === 'active' ? 'Etiket etkinleştirildi.' : 'Etiket devre dışı bırakıldı.'); load(); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 });
 document.getElementById('deleteBtn').addEventListener('click', function(){
-  App.confirm(serial + ' seri numaralı cihaz silinsin mi? Geçmiş kayıtları işlem geçmişinde kalır.', {danger: true, okText: 'Sil'}).then(function(ok){
+  App.confirm(serial + ' seri numaralı etiket silinsin mi? Geçmiş kayıtları işlem geçmişinde kalır.', {danger: true, okText: 'Sil'}).then(function(ok){
     if (!ok) return;
     App.apiRequest('DELETE', '/api/devices/' + serial).then(function(){ location.href = '/devices'; }).catch(function(err){ App.toast(err.message, 'danger'); });
   });
 });
-App.meReady.then(function(){ load(); loadQueue(); });
+App.meReady.then(refresh);
 setInterval(function(){ if (!document.hidden) { loadQueue(); } }, 5000);
 </script>
 </body>

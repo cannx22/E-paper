@@ -27,15 +27,26 @@ STM32 alıcı firmware'i bu repoda **değil**; ayrı bir ekip geliştiriyor.
 
 - Gateway → sunucu:
   - `hello {id, secret, fw, nrf}` (sunucu `hello_ack {status, name}` ile cevap verir)
-  - `telemetry {uptime, rssi, ssid, heap, nrf, error}`
+  - `telemetry {uptime, rssi, ssid, heap, nrf, error, mem, temp, channel}`
   - `ack {reqId}`
-  - `result {reqId, ok, message}`
+  - `result {reqId, ok, message, info?}` (info: etiket komutunda `{quality, batteryMv, temp, fw, page}`)
+  - 2.5+: `device_telemetry {serial, quality, batteryMv, temp, fw, page}`, `button {serial, button, event}`,
+    `log {reqId, lines}`, `diag_result {reqId, result}`, `ota_status {reqId, status, progress, message}`,
+    `late_result {serial, ok, message, crc}`
 - Sunucu → gateway:
   - `send {reqId, serial, fields}`: eski alan modu (399 byte'lık metin paketi)
-  - `send_image {reqId, serial, size, chunk}` + ikili parçalar (≤ 8 KB): resim modu,
-    firmware 2.3.0 ve üstü. Ayrıntı: [docs/resim-modu.md](docs/resim-modu.md)
+  - `send_image {reqId, serial, size, chunk, page}` + ikili parçalar (≤ 8 KB): resim modu,
+    firmware 2.3.0 ve üstü. Ayrıntı: [docs/resim-modu.md](docs/resim-modu.md). Sayfa, blob
+    başlığının `flags` baytında (bit 0–2 = sayfa − 1).
+  - 2.5+: `device_cmd {reqId, serial, cmd, args:{code, data[]}}`, `config {channel, net}`,
+    `log_request {reqId, lines}`, `diag {reqId, serials}`, `ota {reqId, target, serial?, url, size, sha256, signature, version}`
   - `command restart | wifi_reset`
   - `error bad_secret`
+- Etiket komutları (0xA5), bağlantı kalitesi (ARC), etiket OTA (0xB1–0xB6):
+  [docs/esl-komutlari.md](docs/esl-komutlari.md). Komut kuyruğu `device_commands`, dağıtıcı
+  `src/queue.js` (komutlar güncellemelerden önce), dolaşım ve yük dengeleme de orada.
+- Firmware OTA: `src/firmware.js` (ECDSA P-256 imza, anahtar `DATA_DIR/fw-sign.pem` veya
+  `FW_SIGN_KEY`), indirme `/fw/:id/:token`. Açık anahtar gateway'de `include/ota_pubkey.h`.
 - Kimlik doğrulama: gateway'in ilk bağlantıda gönderdiği secret kabul edilir ve SHA-256 özeti
   saklanır. Sonraki bağlantılar bu özetle doğrulanır.
 - Cihaz kimliği 8 haneli seri numarasıdır (`/^\d{8}$/`). Seri numarasını nRF24 adresine (BCD)
@@ -53,8 +64,11 @@ STM32 alıcı firmware'i bu repoda **değil**; ayrı bir ekip geliştiriyor.
 - **Yetkiler:**
   - Rol ve kapsam kuralları tek yerde toplanır: `server/src/permissions.js` (`can`,
     `inScope`, `scopeSql`).
-  - Roller: `super_admin`, `support` (merkez, sadece okuma), `dealer_admin`, `branch_admin`,
-    `operator`.
+  - Hiyerarşi: Platform > Bayi > Firma (tenant) > Bölge > Şube > Reyon/Raf. Kapsam
+    `dealer_id`, `tenant_id`, `branch_id` ile; yardımcılar `inScope`, `scopeSql`, `canAt`.
+  - Sistem rolleri (`roles` tablosu, açılışta eşitlenir): super_admin, support, dealer_admin,
+    dealer_technician, tenant_admin, price_manager, branch_admin, operator, auditor, api_user;
+    özel roller `c_<id>`. İzin anahtarları `modul.eylem`.
   - Yeni bir eylem eklenince buraya da eklenir.
 - **Veritabanı:** Şema değişikliği her zaman **yeni** bir migration dosyasıyla yapılır; eski
   dosya düzenlenmez.
@@ -87,20 +101,21 @@ set ADMIN_PASSWORD=Admin12345
 npm start            # http://localhost:3000
 ```
 
-Bu Windows makinede git, PlatformIO, Docker ve PostgreSQL PATH'te değil:
+Bu Windows makinede PlatformIO, Docker ve PostgreSQL PATH'te değil (git PATH'te):
 
-- **Git:** Taşınabilir MinGit kullanılır.
+- **Git:**
   - Commit için: `-c user.name="caneralemdar" -c user.email="caneralemdar@fnfteknoloji.com"`
   - Commit mesajı BOM'suz UTF-8 bir dosyaya yazılıp `-F` ile verilir.
-- **Firmware derleme:** PlatformIO bir Python venv'e kurulur. Windows yol uzunluğu sınırı
-  nedeniyle kısa bir yol kullanılır:
-  `subst Q: <klasör>` + `PLATFORMIO_CORE_DIR=Q:\pio-core` → `python -m platformio run -e esp32dev`
+- **Firmware derleme:** PlatformIO `C:\pio\venv` içinde. Windows yol uzunluğu sınırı
+  nedeniyle kısa yol kullanılır: `subst Q: C:\pio`, `subst W: C:\Users\dell\E-paper`,
+  `PLATFORMIO_CORE_DIR=Q:\pio-core`, `W:` içinde `Q:\venv\Scripts\python -m platformio run -e esp32dev`
 - **Testler:**
   - `embedded-postgres` npm paketiyle geçici bir veritabanı açılır (port 55432).
     `initdbFlags ['--locale=C','--encoding=UTF8']` şarttır, çünkü Türkçe locale initdb'yi
     bozar.
-  - E2E testleri `src/index.js`'i başlatır.
-  - Ekran görüntüleri puppeteer-core ile headless Edge üzerinden alınır.
+  - E2E testleri `src/index.js`'i başlatır (`test/harness.js`). `npm test` hepsini çalıştırır.
+  - Sahte gateway: `test/fakegw.js` (WebSocket protokolünü konuşur).
+  - Ekran görüntüleri: `node test/screens.js <klasör> [önek]`, puppeteer-core + headless Edge.
 
 ## Açık işler
 
@@ -117,8 +132,7 @@ Bu Windows makinede git, PlatformIO, Docker ve PostgreSQL PATH'te değil:
 - **Firmware:** Bu repodaki gateway firmware'i hâlâ `send` mesajındaki `board` alanını
   okuyor. Kullanıcının `serial` + BCD destekli güncel firmware'i başka yerde; paylaşınca
   buraya birleştirilecek.
-- **Sonraki fazlar:**
-  - Faz 4: ürünler ve cihaz ↔ ürün eşleştirme
-  - Faz 7: zamanlama
-  - Faz 8: API / ERP entegrasyonu
-  - Faz 9: gelişmiş dashboard ve OTA güncelleme
+- **Gereksinim dokümanı uygulaması (fazlar A–K):** A (firma, rol, 2FA), B (ürün, fiyat),
+  C (etiket, gateway, OTA, kroki) bitti. Sırada D tasarımcı, E kampanya/zamanlama, F kuyruk/alarm/
+  bildirim/dashboard, G API v1/webhook/entegrasyon/HKS, H raporlar, I mobil PWA, J lisans/ödeme/
+  e-Fatura, K süper admin/kurulum/i18n/yedek. Kullanım kılavuzu: [docs/kullanim-kilavuzu.md](docs/kullanim-kilavuzu.md).

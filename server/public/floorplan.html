@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mağaza Krokisi</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  #plan { position: relative; background: var(--tblr-bg-surface-secondary); border: 1px solid var(--tblr-border-color); border-radius: 6px; overflow: hidden; min-height: 360px; user-select: none; }
+  #plan img { display: block; width: 100%; pointer-events: none; }
+  #plan.empty { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 10; }
+  .mk { position: absolute; transform: translate(-50%, -50%); cursor: grab; z-index: 3; }
+  .mk.dev { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+  .mk.dev.hl { width: 22px; height: 22px; box-shadow: 0 0 0 4px rgba(32,107,196,.5); }
+  .mk.gw { width: 30px; height: 30px; border-radius: 8px; background: #206bc4; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; z-index: 4; }
+  .mk.gw.off { background: #6c7a91; }
+  .cov { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 2px dashed rgba(32,107,196,.7); background: rgba(32,107,196,.08); pointer-events: none; z-index: 1; }
+  .q-good { background: #2fb344; } .q-fair { background: #f59f00; } .q-poor { background: #d63939; } .q-unk { background: #868e96; }
+  .unplaced { cursor: grab; }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle"><a id="backLink" class="text-reset"><i class="ti ti-arrow-left me-1"></i>Şube</a></div><h2 class="page-title"><i class="ti ti-map-2 me-2"></i>Mağaza Krokisi <span class="ms-2 fs-3 text-secondary" id="bname"></span></h2></div>
+    <div class="col-auto ms-auto"><div class="btn-list">
+      <label class="btn mb-0" data-can="branch.edit"><i class="ti ti-upload me-1"></i>Kroki Yükle<input type="file" id="planFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+      <button class="btn btn-primary" id="saveBtn" data-can="device.edit" disabled><i class="ti ti-device-floppy me-1"></i>Konumları Kaydet</button>
+    </div></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-cards">
+      <div class="col-lg-9">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex flex-wrap gap-3 mb-2 small align-items-center">
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="showCov" checked><span class="form-check-label">Kapsama alanı</span></label>
+              <span>Menzil <input type="number" id="range" value="20" min="3" max="200" style="width:64px" class="form-control form-control-sm d-inline-block"> m</span>
+              <span class="ms-auto"><span class="badge q-good">&nbsp;</span> iyi <span class="badge q-fair ms-2">&nbsp;</span> orta <span class="badge q-poor ms-2">&nbsp;</span> zayıf <span class="badge q-unk ms-2">&nbsp;</span> bilinmiyor <i class="ti ti-router ms-2"></i> gateway</span>
+            </div>
+            <div id="plan" class="empty"><span class="text-secondary">Henüz kroki yüklenmedi. Mağaza planının görselini yükleyin (PNG/JPEG/SVG).</span></div>
+            <div class="form-hint mt-2">Sağdaki listeden etiket ve gateway'leri krokiye sürükleyin; yerleştirilenleri sürükleyerek taşıyın. Bir noktaya çift tıklayınca etiket ayrıntısı açılır.</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-3">
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title">Ölçek</h3></div>
+          <div class="card-body">
+            <div class="row g-2"><div class="col-6"><label class="form-label">Genişlik (m)</label><input class="form-control" type="number" id="wM" min="1"></div>
+            <div class="col-6"><label class="form-label">Derinlik (m)</label><input class="form-control" type="number" id="hM" min="1"></div></div>
+            <button class="btn btn-sm w-100 mt-2" id="saveMeta" data-can="branch.edit">Ölçeği Kaydet</button>
+          </div>
+        </div>
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-calculator me-2 text-secondary"></i>Saha Keşfi</h3></div>
+          <div class="card-body small" id="survey"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Yerleştirilmemiş</h3></div>
+          <div class="list-group list-group-flush overflow-auto" style="max-height:420px" id="unplaced"></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/esl.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
+var branchId = location.pathname.split('/')[2];
+var data = null, dirty = {devices: {}, gateways: {}};
+var hl = App.qs('serial');
+function qcls(q){ return q == null ? 'q-unk' : q >= 80 ? 'q-good' : q >= 50 ? 'q-fair' : 'q-poor'; }
+function load(){
+  return App.apiRequest('GET', '/api/branches/' + branchId + '/floorplan').then(function(d){
+    data = d;
+    if (d.meta) { $('wM').value = d.meta.widthM; $('hM').value = d.meta.heightM; }
+    draw();
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+}
+function draw(){
+  var plan = $('plan');
+  if (!data.image) { plan.className = 'empty'; plan.innerHTML = '<span class="text-secondary">Henüz kroki yüklenmedi. Mağaza planının görselini yükleyin (PNG/JPEG/SVG).</span>'; }
+  else { plan.className = ''; plan.innerHTML = '<img src="' + data.image + '" alt="kroki">'; }
+  var wM = Number($('wM').value) || (data.meta && data.meta.widthM) || 0;
+  var range = Number($('range').value) || 20;
+  data.gateways.forEach(function(g){
+    if (!g.pos) return;
+    if ($('showCov').checked && wM) {
+      var c = document.createElement('div');
+      c.className = 'cov';
+      var pct = (range * 2 / wM) * 100;
+      c.style.cssText = 'left:' + g.pos.x * 100 + '%;top:' + g.pos.y * 100 + '%;width:' + pct + '%;aspect-ratio:1';
+      plan.appendChild(c);
+    }
+    marker('gw', g.id, g.pos, '<i class="ti ti-router"></i>', e(g.name) + ' · kanal ' + g.channel + (g.online ? '' : ' (çevrimdışı)'), g.online ? '' : ' off');
+  });
+  data.devices.forEach(function(d){
+    if (!d.pos) return;
+    marker('dev', d.serial, d.pos, '', d.serial + (d.name ? ' · ' + d.name : '') + (d.productName ? ' · ' + d.productName : '') + ' · kalite ' + (d.linkQuality != null ? '%' + d.linkQuality : '?') + (d.batteryPct != null ? ' · pil %' + d.batteryPct : ''), ' ' + qcls(d.linkQuality) + (hl === d.serial ? ' hl' : ''));
+  });
+  var un = data.gateways.filter(function(g){ return !g.pos; }).map(function(g){
+    return '<div class="list-group-item unplaced py-2" draggable="true" data-kind="gw" data-id="' + e(g.id) + '"><i class="ti ti-router me-1"></i>' + e(g.name) + '</div>';
+  }).concat(data.devices.filter(function(d){ return !d.pos; }).map(function(d){
+    return '<div class="list-group-item unplaced py-2" draggable="true" data-kind="dev" data-id="' + e(d.serial) + '"><span class="badge ' + qcls(d.linkQuality) + ' me-1">&nbsp;</span><span class="mono">' + e(d.serial) + '</span> <span class="small text-secondary">' + e(d.zoneName || d.name || '') + '</span></div>';
+  }));
+  $('unplaced').innerHTML = un.length ? un.join('') : '<div class="list-group-item text-secondary small">Hepsi yerleştirildi.</div>';
+  survey();
+}
+function marker(kind, id, pos, html, title, extra){
+  var m = document.createElement('div');
+  m.className = 'mk ' + kind + (extra || '');
+  m.style.left = pos.x * 100 + '%'; m.style.top = pos.y * 100 + '%';
+  m.innerHTML = html; m.title = title;
+  m.dataset.kind = kind; m.dataset.id = id;
+  m.draggable = true;
+  if (kind === 'dev') m.ondblclick = function(){ location.href = '/devices/' + id; };
+  $('plan').appendChild(m);
+}
+function setPos(kind, id, x, y){
+  var list = kind === 'gw' ? data.gateways : data.devices;
+  var key = kind === 'gw' ? 'id' : 'serial';
+  var it = list.filter(function(o){ return String(o[key]) === String(id); })[0];
+  if (!it) return;
+  it.pos = {x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y))};
+  dirty[kind === 'gw' ? 'gateways' : 'devices'][id] = it.pos;
+  $('saveBtn').disabled = false;
+  draw();
+}
+document.addEventListener('dragstart', function(ev){
+  var t = ev.target.closest('[data-kind]');
+  if (t) ev.dataTransfer.setData('text/plain', t.dataset.kind + ':' + t.dataset.id);
+});
+$('plan').addEventListener('dragover', function(ev){ if (data && data.image) ev.preventDefault(); });
+$('plan').addEventListener('drop', function(ev){
+  ev.preventDefault();
+  var v = ev.dataTransfer.getData('text/plain').split(':');
+  var r = $('plan').getBoundingClientRect();
+  setPos(v[0], v[1], (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+});
+$('unplaced').addEventListener('dragover', function(ev){ ev.preventDefault(); });
+$('unplaced').addEventListener('drop', function(ev){
+  ev.preventDefault();
+  var v = ev.dataTransfer.getData('text/plain').split(':');
+  var list = v[0] === 'gw' ? data.gateways : data.devices, key = v[0] === 'gw' ? 'id' : 'serial';
+  var it = list.filter(function(o){ return String(o[key]) === v[1]; })[0];
+  if (it && it.pos) { it.pos = null; dirty[v[0] === 'gw' ? 'gateways' : 'devices'][v[1]] = null; $('saveBtn').disabled = false; draw(); }
+});
+$('saveBtn').addEventListener('click', function(){
+  var body = {
+    devices: Object.keys(dirty.devices).map(function(s){ var p = dirty.devices[s]; return p ? {serial: s, x: p.x, y: p.y} : {serial: s, pos: null}; }),
+    gateways: Object.keys(dirty.gateways).map(function(id){ var p = dirty.gateways[id]; return p ? {id: id, x: p.x, y: p.y} : {id: id, pos: null}; })
+  };
+  App.apiRequest('POST', '/api/branches/' + branchId + '/positions', body).then(function(r){
+    dirty = {devices: {}, gateways: {}}; $('saveBtn').disabled = true; App.toast(r.updated + ' konum kaydedildi.');
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
+$('planFile').addEventListener('change', function(){
+  var f = this.files[0];
+  if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function(){
+    App.apiRequest('POST', '/api/branches/' + branchId + '/floorplan', {image: rd.result, widthM: $('wM').value || undefined, heightM: $('hM').value || undefined})
+      .then(function(){ App.toast('Kroki yüklendi.'); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+  };
+  rd.readAsDataURL(f);
+});
+$('saveMeta').addEventListener('click', function(){
+  App.apiRequest('POST', '/api/branches/' + branchId + '/floorplan', {widthM: $('wM').value, heightM: $('hM').value}).then(function(){ App.toast('Ölçek kaydedildi.'); draw(); })
+    .catch(function(err){ App.toast(err.message, 'danger'); });
+});
+['showCov', 'range', 'wM', 'hM'].forEach(function(id){ $(id).addEventListener('input', function(){ if (data) draw(); }); });
+// Saha kesfi: alan / (pi r^2 * kullanilabilir oran) ve kapasite
+function survey(){
+  var w = Number($('wM').value), h = Number($('hM').value), r = Number($('range').value) || 20;
+  var n = data.devices.length, cap = data.gateways.reduce(function(a, g){ return a + (g.capacity || 0); }, 0) || 3000;
+  if (!w || !h) { $('survey').innerHTML = '<span class="text-secondary">Ölçeği girin (m); kaç gateway gerektiği hesaplansın.</span>'; return; }
+  var area = w * h, eff = Math.PI * r * r * 0.6;
+  var byArea = Math.max(1, Math.ceil(area / eff));
+  var byCap = Math.max(1, Math.ceil(n / ((data.gateways[0] && data.gateways[0].capacity) || 3000)));
+  var need = Math.max(byArea, byCap) + (Math.max(byArea, byCap) > 1 ? 0 : 0);
+  $('survey').innerHTML = 'Alan: <b>' + area.toLocaleString('tr-TR') + ' m²</b><br>Gateway başına etkin alan (%40 örtüşme payı): ' + Math.round(eff) + ' m²<br>' +
+    'Alana göre: <b>' + byArea + '</b> · etikete göre: <b>' + byCap + '</b><br>' +
+    '<div class="mt-2 p-2 rounded bg-blue-lt">Önerilen: <b>' + need + ' gateway</b> (şu an ' + data.gateways.length + '). Yedeklilik için +1 ve farklı kanallar önerilir.</div>' +
+    '<div class="text-secondary mt-1">Mevcut kapasite: ' + cap + ' etiket, kayıtlı: ' + n + '</div>';
+}
+App.meReady.then(function(){
+  $('backLink').href = '/branches/' + branchId;
+  App.apiRequest('GET', '/api/branches/' + branchId).then(function(b){ $('bname').textContent = b.name || ''; }).catch(function(){});
+  load();
+});
+</script>
+</body>
+</html>

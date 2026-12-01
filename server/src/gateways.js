@@ -23,6 +23,21 @@
 //   srv -> gw   {type:"command", command:"restart"|"wifi_reset"}
 //   srv -> gw   {type:"error", error}                   (ardindan baglanti kapanir)
 //
+// Faz C (firmware 2.5+):
+//   srv -> gw   {type:"device_cmd", reqId, serial, cmd, args}   etiket komutu (LED, sayfa,
+//               yenile, uyut, uyandir, aralik, temizle, fabrika ayari, ping); gateway
+//               nRF ile [0xA5][kod][arg...] paketi gonderir, "result" ile doner.
+//               result'ta etiketten gelen bilgi: {quality, batteryMv, temp, fw, page}
+//   gw  -> srv  {type:"device_telemetry", serial, quality, batteryMv, temp, fw, page}
+//               (her basarili gonderimden sonra ve ping ile)
+//   gw  -> srv  {type:"button", serial, button, event}       butonlu etiket olayi
+//   srv -> gw   {type:"config", channel, net:{mode, ip, mask, gateway, dns, proxy, vlan}}
+//   srv -> gw   {type:"log_request", reqId, lines}  ->  gw: {type:"log", reqId, lines:[...]}
+//   srv -> gw   {type:"diag", reqId, serials:[...]} ->  gw: {type:"diag_result", reqId, result}
+//   srv -> gw   {type:"ota", reqId, target:"gateway"|"esl", serial?, url, size, sha256, signature, version}
+//   gw  -> srv  {type:"ota_status", reqId, status:"downloading"|"verifying"|"success"|"failed", progress, message}
+//   telemetry'e ek: cpu, mem, temp, channel
+//
 // Kimlik: id = gateway'in MAC adresi (12 hex), secret = gateway'in ilk
 // acilista urettigi ve flash'ta sakladigi rastgele anahtar. Sunucu sadece
 // secret'in SHA-256 ozetini saklar; ilk goruldugu anda kaydedilir (TOFU),
@@ -126,9 +141,17 @@ class Connection {
     });
   }
 
-  enqueueImage(serial, image, onAck) {
+  enqueueImage(serial, image, onAck, page) {
     return new Promise((resolve) => {
-      this.queue.push({ kind: 'image', serial, image, onAck, resolve });
+      this.queue.push({ kind: 'image', serial, image, onAck, resolve, page });
+      this.pump();
+    });
+  }
+
+  // Etiket komutu: radyo tek oldugu icin gonderimlerle ayni siradan gecer.
+  enqueueCommand(serial, cmd, args) {
+    return new Promise((resolve) => {
+      this.queue.push({ kind: 'cmd', serial, cmd, args, resolve });
       this.pump();
     });
   }
@@ -151,10 +174,12 @@ class Connection {
     this.current = { reqId, resolve: job.resolve, onAck: job.onAck, timer };
     try {
       if (job.kind === 'image') {
-        this.sendJson({ type: 'send_image', reqId, serial: job.serial, size: job.image.length, chunk: IMAGE_CHUNK });
+        this.sendJson({ type: 'send_image', reqId, serial: job.serial, size: job.image.length, chunk: IMAGE_CHUNK, page: job.page || 1 });
         for (let o = 0; o < job.image.length; o += IMAGE_CHUNK) {
           this.ws.send(job.image.subarray(o, o + IMAGE_CHUNK), { binary: true });
         }
+      } else if (job.kind === 'cmd') {
+        this.sendJson({ type: 'device_cmd', reqId, serial: job.serial, cmd: job.cmd, args: job.args || {} });
       } else {
         this.sendJson({ type: 'send', reqId, serial: job.serial, fields: job.fields });
       }
@@ -245,17 +270,62 @@ async function handleHello(ws, req, msg) {
 }
 
 async function handleTelemetry(conn, msg) {
-  const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
+  const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
   await db.query(
     `UPDATE gateways
         SET uptime_s = $2, wifi_rssi = $3, wifi_ssid = $4, free_heap = $5, nrf_ok = $6,
-            last_error = $7, last_seen_at = now(), last_message_at = now()
+            last_error = $7, last_seen_at = now(), last_message_at = now(),
+            cpu_pct = COALESCE($8, cpu_pct), mem_pct = COALESCE($9, mem_pct), temperature = COALESCE($10, temperature)
       WHERE id = $1`,
     [
       conn.id, num(msg.uptime), num(msg.rssi), msg.ssid ? String(msg.ssid).slice(0, 64) : null,
       num(msg.heap), !!msg.nrf, msg.error ? String(msg.error).slice(0, 200) : null,
+      num(msg.cpu), num(msg.mem), msg.temp != null && Number.isFinite(Number(msg.temp)) ? Number(msg.temp) : null,
     ],
   );
+}
+
+// Etiket telemetrisi: baglanti kalitesi, pil, sicaklik, firmware, sayfa.
+// Ayni zamanda dolasim (roaming) icin "bu gateway bu etiketi goruyor" kaydi.
+async function deviceTelemetry(gatewayId, msg) {
+  const serial = String(msg.serial || '');
+  if (!/^\d{8}$/.test(serial)) return;
+  const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const q = num(msg.quality);
+  const mv = num(msg.batteryMv);
+  const dv = await db.one(
+    `UPDATE devices d SET last_seen_at = now(), link_quality = COALESCE($2, link_quality), battery_mv = COALESCE($3, battery_mv),
+            battery_pct = COALESCE($4, CASE WHEN $3 IS NOT NULL AND m.battery_mv_full > m.battery_mv_empty
+                                         THEN GREATEST(0, LEAST(100, round(($3 - m.battery_mv_empty) * 100.0 / (m.battery_mv_full - m.battery_mv_empty))))::int
+                                         ELSE battery_pct END),
+            temperature = COALESCE($5, temperature), fw_version = COALESCE($6, fw_version), current_page = COALESCE($7, current_page),
+            rssi = COALESCE($8, rssi), lost = FALSE
+       FROM screen_models m WHERE d.id = $1 AND m.id = d.model_id
+     RETURNING d.id, d.battery_pct, d.dealer_id, d.tenant_id, d.branch_id`,
+    [serial, q, mv, num(msg.batteryPct), num(msg.temp), msg.fw ? String(msg.fw).slice(0, 20) : null, num(msg.page), num(msg.rssi)]);
+  if (!dv) return;
+  await db.query(
+    `INSERT INTO device_sightings (device_id, gateway_id, quality, seen_at) VALUES ($1, $2, $3, now())
+     ON CONFLICT (device_id, gateway_id) DO UPDATE SET quality = EXCLUDED.quality, seen_at = now()`, [serial, gatewayId, q]);
+  events.emit('device_telemetry', { ...dv, gatewayId });
+}
+
+async function deviceButton(gatewayId, msg) {
+  const serial = String(msg.serial || '');
+  if (!/^\d{8}$/.test(serial)) return;
+  const payload = { button: Number(msg.button) || 1, event: String(msg.event || 'press').slice(0, 30) };
+  await db.query('INSERT INTO device_events (device_id, gateway_id, type, payload) VALUES ($1, $2, $3, $4)', [serial, gatewayId, 'button', JSON.stringify(payload)]);
+  await db.query('UPDATE devices SET last_seen_at = now() WHERE id = $1', [serial]);
+  events.emit('button', { serial, gatewayId, ...payload });
+}
+
+// Gateway'den cevap beklenen istekler (log, teshis).
+const pendingReplies = new Map(); // reqId -> {resolve, timer}
+function awaitReply(reqId, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { pendingReplies.delete(reqId); resolve(null); }, ms);
+    pendingReplies.set(reqId, { resolve: (v) => { clearTimeout(timer); pendingReplies.delete(reqId); resolve(v); } });
+  });
 }
 
 function attach(httpServer) {
@@ -307,6 +377,26 @@ function attach(httpServer) {
         conn.finish(String(msg.reqId), {
           ok: !!msg.ok,
           message: String(msg.message || (msg.ok ? 'OK' : 'HATA')),
+          info: msg.info && typeof msg.info === 'object' ? msg.info : null,
+        });
+      } else if (msg.type === 'device_telemetry') {
+        deviceTelemetry(conn.id, msg).catch((err) => console.error('etiket telemetrisi yazilamadi:', err.message));
+      } else if (msg.type === 'button') {
+        deviceButton(conn.id, msg).catch((err) => console.error('buton olayi yazilamadi:', err.message));
+      } else if (msg.type === 'log') {
+        const lines = (Array.isArray(msg.lines) ? msg.lines : []).slice(-500).map((l) => String(l).slice(0, 500));
+        if (lines.length) {
+          db.query(`INSERT INTO gateway_logs (gateway_id, level, line) SELECT $1, 'info', unnest($2::text[])`, [conn.id, lines]).catch(() => {});
+        }
+        const p = pendingReplies.get(String(msg.reqId));
+        if (p) p.resolve(lines);
+      } else if (msg.type === 'diag_result') {
+        const p = pendingReplies.get(String(msg.reqId));
+        if (p) p.resolve(msg.result || {});
+      } else if (msg.type === 'ota_status') {
+        events.emit('ota_status', conn.id, {
+          reqId: String(msg.reqId || ''), status: String(msg.status || ''), progress: Number(msg.progress) || 0,
+          message: String(msg.message || '').slice(0, 300), version: msg.version ? String(msg.version).slice(0, 32) : null,
         });
       } else if (msg.type === 'telemetry') {
         handleTelemetry(conn, msg).catch((err) => console.error('telemetri yazilamadi:', err.message));
@@ -362,7 +452,7 @@ async function dispatch(gatewayId, serial, fields, onAck) {
 }
 
 // Resim modu gonderimi. fatal: tekrar denemenin anlami yok (eski firmware).
-async function dispatchImage(gatewayId, serial, image, onAck) {
+async function dispatchImage(gatewayId, serial, image, onAck, page) {
   const conn = connections.get(gatewayId);
   if (!conn) return { ok: false, offline: true, message: 'HATA: Gateway cevrimdisi.' };
   if (!fwAtLeast(conn.info.fw, IMAGE_MIN_FW)) {
@@ -371,7 +461,56 @@ async function dispatchImage(gatewayId, serial, image, onAck) {
       message: `HATA: Gateway firmware'i resim modunu desteklemiyor (mevcut ${conn.info.fw || '?'}, en az ${IMAGE_MIN_FW} gerekli).`,
     };
   }
-  return conn.enqueueImage(serial, image, onAck);
+  return conn.enqueueImage(serial, image, onAck, page);
+}
+
+const CMD_MIN_FW = '2.5.0';
+// Etiket komutu (LED, sayfa, yenile...). Doner { ok, message, info, offline?, fatal? }
+async function dispatchCommand(gatewayId, serial, cmd, args) {
+  const conn = connections.get(gatewayId);
+  if (!conn) return { ok: false, offline: true, message: 'HATA: Gateway cevrimdisi.' };
+  if (!fwAtLeast(conn.info.fw, CMD_MIN_FW)) {
+    return { ok: false, fatal: true, message: `HATA: Gateway firmware'i etiket komutlarini desteklemiyor (mevcut ${conn.info.fw || '?'}, en az ${CMD_MIN_FW}).` };
+  }
+  return conn.enqueueCommand(serial, cmd, args);
+}
+
+// Ag / kanal ayari (gateway NVS'ye yazar, yeniden baslayinca uygular).
+function sendConfig(id, config) {
+  const conn = connections.get(id);
+  if (!conn) return false;
+  conn.sendJson({ type: 'config', ...config });
+  return true;
+}
+
+let replySeq = 1;
+async function requestLogs(id, lines = 200) {
+  const conn = connections.get(id);
+  if (!conn) return null;
+  const reqId = 'L' + (replySeq++);
+  conn.sendJson({ type: 'log_request', reqId, lines });
+  return awaitReply(reqId, 10000);
+}
+
+async function requestDiag(id, serials = []) {
+  const conn = connections.get(id);
+  if (!conn) return null;
+  const reqId = 'D' + (replySeq++);
+  conn.sendJson({ type: 'diag', reqId, serials: serials.slice(0, 10) });
+  return awaitReply(reqId, 30000);
+}
+
+// OTA: gateway dosyayi url'den indirir, SHA-256 ve imzayi dogrular.
+function sendOta(id, payload) {
+  const conn = connections.get(id);
+  if (!conn) return false;
+  conn.sendJson({ type: 'ota', ...payload });
+  return true;
+}
+
+function connectionInfo(id) {
+  const conn = connections.get(id);
+  return conn ? { fw: conn.info.fw, ip: conn.info.ip, busy: !!conn.current, queued: conn.queue.length } : null;
 }
 
 function supportsImage(gatewayId) {
@@ -404,6 +543,7 @@ function disconnect(id) {
 
 module.exports = {
   STATUS_LABELS, displayStatus,
-  IMAGE_MIN_FW, fwAtLeast,
-  events, attach, isOnline, onlineIds, dispatch, dispatchImage, supportsImage, notifyStatus, sendCommand, disconnect,
+  IMAGE_MIN_FW, CMD_MIN_FW, fwAtLeast,
+  events, attach, isOnline, onlineIds, dispatch, dispatchImage, dispatchCommand, supportsImage, notifyStatus, sendCommand, disconnect,
+  sendConfig, requestLogs, requestDiag, sendOta, connectionInfo, deviceTelemetry, deviceButton,
 };

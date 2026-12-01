@@ -133,7 +133,16 @@
     'product.exported': 'Ürünler dışa aktarıldı', 'product.images': 'Toplu ürün görseli', 'product.field_defined': 'Özel alan tanımlandı',
     'product.bulk_activate': 'Toplu aktif', 'product.bulk_deactivate': 'Toplu pasif', 'product.bulk_sale_closed': 'Toplu satışa kapatma', 'product.bulk_removed': 'Toplu raftan kaldırma',
     'product.bulk_set_category': 'Toplu kategori', 'product.bulk_set_department': 'Toplu reyon', 'product.bulk_set_template': 'Toplu şablon', 'product.bulk_refresh': 'Toplu etiket yenileme',
-    'product.bulk_unbind': 'Toplu eşleşme kaldırma', 'product.bulk_delete': 'Toplu ürün silme', 'fx.updated': 'Döviz kuru güncellendi'
+    'product.bulk_unbind': 'Toplu eşleşme kaldırma', 'product.bulk_delete': 'Toplu ürün silme', 'fx.updated': 'Döviz kuru güncellendi',
+    'device.command': 'Etiket komutu', 'device.roamed': 'Etiket komşu gateway\'e geçti (dolaşım)', 'device.slots': 'Etiket ürün yerleri',
+    'device.pages': 'Etiket sayfa şablonları', 'device.rma_opened': 'Arıza kaydı (RMA) açıldı', 'device.rma_updated': 'RMA güncellendi',
+    'device.bulk_resend': 'Toplu yeniden gönderim', 'device.bulk_roam_on': 'Toplu dolaşım açma', 'device.bulk_roam_off': 'Toplu dolaşım kapatma',
+    'gateway.config': 'Gateway ağ / kanal ayarı', 'gateway.channel_plan': 'Kanal planı uygulandı', 'gateway.logs': 'Gateway logları alındı',
+    'gateway.diag': 'Gateway teşhisi', 'gateway.replaced': 'Gateway değiştirildi', 'branch.floorplan': 'Kroki güncellendi',
+    'firmware.uploaded': 'Firmware yüklendi', 'firmware.status': 'Firmware durumu değişti', 'firmware.deleted': 'Firmware silindi',
+    'firmware.rollout_started': 'Firmware dağıtımı başladı', 'firmware.rollout_advance': 'Dağıtım ilerletildi', 'firmware.rollout_pause': 'Dağıtım duraklatıldı',
+    'firmware.rollout_resume': 'Dağıtım devam etti', 'firmware.rollout_cancel': 'Dağıtım iptal edildi', 'firmware.rollout_retry': 'Dağıtım yeniden denendi',
+    'firmware.rollout_rollback': 'Firmware geri alındı', 'firmware.rollout_paused': 'Dağıtım otomatik durdu (hata oranı)'
   };
   var JOB_STATUS = {
     queued: ['Bekliyor', 'yellow', 'ti-clock'], sending: ['Gönderiliyor', 'blue', 'ti-loader-2'], received: ['Gateway aldı', 'cyan', 'ti-router'],
@@ -226,6 +235,7 @@
       dialogEl.querySelector('.modal-title').textContent = opts.title || '';
       dialogEl.querySelector('.modal-body').innerHTML = opts.html || '';
       dialogEl.querySelector('.modal-footer [data-bs-dismiss]').textContent = opts.cancelText || 'Vazgeç';
+      dialogEl.querySelector('.modal-footer [data-bs-dismiss]').hidden = !!opts.noCancel;
       var ok = dialogEl.querySelector('.modal-footer [type=submit]');
       ok.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
       ok.textContent = opts.okText || 'Tamam';
@@ -336,6 +346,8 @@
       c['audit.view'] && { href: '/updates', icon: 'ti-list-check', text: 'Güncellemeler', match: /^\/updates/ },
       c['device.view'] && { href: '/devices', icon: 'ti-tags', text: 'Etiketler', match: /^\/devices/ },
       c['gateway.view'] && { href: '/gateways', icon: 'ti-router', text: 'Gateway\'ler', match: /^\/gateways/ },
+      c['firmware.manage'] && { href: '/firmware', icon: 'ti-cloud-upload', text: 'Firmware (OTA)', match: /^\/firmware/ },
+      c['device.view'] && { href: '/rma', icon: 'ti-tool', text: 'Arıza / RMA', match: /^\/rma/ },
       c['design.view'] && { href: '/designs', icon: 'ti-palette', text: 'Şablonlar', match: /^\/designs/ }
     ];
     EXTRA_MENU.forEach(function (x) { if (!x.perm || c[x.perm]) items.push(x); });

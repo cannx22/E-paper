@@ -10,6 +10,9 @@
 #include "nrf_gateway.h"
 #include "cloud_client.h"
 #include "image_sender.h"
+#include "esl_cmd.h"
+#include "ota.h"
+#include "gw_log.h"
 
 // Etiket gonderimi artik bulut sunucudan yonetiliyor (server/ klasoru): bu
 // cihazda yerel etiket paneli / kullanici girisi yok. Yerel web sunucusu
@@ -107,10 +110,40 @@ String loadOrCreateSecret() {
         for (size_t i = 0; i < sizeof(buf); i++) sprintf(hex + i * 2, "%02x", buf[i]);
         secret = hex;
         cloudPrefs.putString("secret", secret);
-        Serial.println("Yeni gateway anahtari uretildi.");
+        GwLog.println("Yeni gateway anahtari uretildi.");
     }
     cloudPrefs.end();
     return secret;
+}
+
+// ---- Ag ve radyo ayarlari (NVS "net"; sunucudan "config" ile gelir) ----
+// channel: nRF kanali (alicilarla ayni olmali, varsayilan 40)
+// mode: "dhcp" | "static"; static icin ip/mask/gw/dns
+// proxy / vlan: kaydedilir ama ESP32 WiFi istemcisi desteklemez (logda uyari).
+Preferences netPrefs;
+
+uint8_t loadChannel() {
+    netPrefs.begin("net", true);
+    uint8_t ch = netPrefs.getUChar("channel", 40);
+    netPrefs.end();
+    return ch > 125 ? 40 : ch;
+}
+
+void applyNetConfig() {
+    netPrefs.begin("net", true);
+    String mode = netPrefs.getString("mode", "dhcp");
+    String ip = netPrefs.getString("ip", ""), mask = netPrefs.getString("mask", ""), gw = netPrefs.getString("gw", ""), dns = netPrefs.getString("dns", "");
+    netPrefs.end();
+    if (mode != "static") return;
+    IPAddress a, m, g, d;
+    if (a.fromString(ip) && m.fromString(mask) && g.fromString(gw)) {
+        if (!d.fromString(dns)) d = g;
+        WiFi.config(a, g, m, d);
+        GwLog.print("Statik IP kullaniliyor: ");
+        GwLog.println(ip);
+    } else {
+        GwLog.println("Statik IP ayari gecersiz, DHCP kullaniliyor.");
+    }
 }
 
 bool tryConnectSTA(const String &ssid, const String &pass, uint32_t timeoutMs) {
@@ -126,15 +159,15 @@ bool tryConnectSTA(const String &ssid, const String &pass, uint32_t timeoutMs) {
     WiFi.setHostname(mdnsHostnameFull.c_str());
     WiFi.begin(ssid.c_str(), pass.c_str());
 
-    Serial.print("WiFi'ya baglaniliyor ('");
-    Serial.print(ssid);
-    Serial.print("')");
+    GwLog.print("WiFi'ya baglaniliyor ('");
+    GwLog.print(ssid);
+    GwLog.print("')");
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < timeoutMs) {
         delay(250);
-        Serial.print(".");
+        GwLog.print(".");
     }
-    Serial.println();
+    GwLog.println();
     return WiFi.status() == WL_CONNECTED;
 }
 
@@ -154,16 +187,16 @@ void startSetupAP() {
 
     bool apOk = WiFi.softAP(apSsidFull.c_str(), AP_PASSWORD);
     if (apOk) {
-        Serial.print("Kurulum Access Point'i basladi. SSID: ");
-        Serial.print(apSsidFull);
-        Serial.print(" Sifre: ");
-        Serial.print(AP_PASSWORD);
-        Serial.print(" IP: ");
-        Serial.println(WiFi.softAPIP());
-        Serial.println("Bu aga baglanip tarayicidan herhangi bir adrese gitmeyi deneyin -");
-        Serial.println("otomatik olarak kurulum sayfasina yonlenir (olmazsa http://192.168.4.1/wifi).");
+        GwLog.print("Kurulum Access Point'i basladi. SSID: ");
+        GwLog.print(apSsidFull);
+        GwLog.print(" Sifre: ");
+        GwLog.print(AP_PASSWORD);
+        GwLog.print(" IP: ");
+        GwLog.println(WiFi.softAPIP());
+        GwLog.println("Bu aga baglanip tarayicidan herhangi bir adrese gitmeyi deneyin -");
+        GwLog.println("otomatik olarak kurulum sayfasina yonlenir (olmazsa http://192.168.4.1/wifi).");
     } else {
-        Serial.println("Kurulum Access Point'i baslatilamadi! (WiFi.softAP() false dondu)");
+        GwLog.println("Kurulum Access Point'i baslatilamadi! (WiFi.softAP() false dondu)");
     }
 
     dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
@@ -404,8 +437,8 @@ void handleWifiSave() {
 
     saveWifiCreds(ssid, pass);
     saveServerUrl(serverUrl);
-    Serial.print("WiFi bilgileri NVS'ye kaydedildi, yeni ag: ");
-    Serial.println(ssid);
+    GwLog.print("WiFi bilgileri NVS'ye kaydedildi, yeni ag: ");
+    GwLog.println(ssid);
 
     server.send(200, "text/plain; charset=utf-8",
         "WiFi bilgileriniz kaydedildi. Cihaz birazdan yeniden baslayip '" + ssid + "' agina baglanmayi deneyecek.");
@@ -420,17 +453,18 @@ void handleCaptiveRedirect() {
 }
 
 void connectWiFi() {
+    applyNetConfig();
     String savedSsid = loadSavedSSID();
     String savedPass = loadSavedPass();
     bool connected = false;
 
     if (savedSsid.length() > 0) {
-        Serial.print("NVS'de kayitli WiFi bilgisi bulundu ('");
-        Serial.print(savedSsid);
-        Serial.println("'), baglaniliyor...");
+        GwLog.print("NVS'de kayitli WiFi bilgisi bulundu ('");
+        GwLog.print(savedSsid);
+        GwLog.println("'), baglaniliyor...");
         connected = tryConnectSTA(savedSsid, savedPass, WIFI_CONNECT_TIMEOUT_MS);
     } else {
-        Serial.println("NVS'de kayitli WiFi bilgisi yok.");
+        GwLog.println("NVS'de kayitli WiFi bilgisi yok.");
     }
 
     if (!connected) {
@@ -438,7 +472,7 @@ void connectWiFi() {
         // config.h'daki varsayilan degerleri de bir kez deneyelim - eski
         // davranisla geriye donuk uyumluluk icin. Basarili olursa bir daha
         // config.h'a bakmamak icin NVS'ye de kaydediyoruz.
-        Serial.println("Varsayilan (config.h) ag deneniyor...");
+        GwLog.println("Varsayilan (config.h) ag deneniyor...");
         connected = tryConnectSTA(WIFI_SSID, WIFI_PASSWORD, WIFI_CONNECT_TIMEOUT_MS);
         if (connected) {
             saveWifiCreds(WIFI_SSID, WIFI_PASSWORD);
@@ -447,15 +481,15 @@ void connectWiFi() {
 
     if (connected) {
         apMode = false;
-        Serial.print("WiFi baglandi, IP: ");
-        Serial.println(WiFi.localIP());
+        GwLog.print("WiFi baglandi, IP: ");
+        GwLog.println(WiFi.localIP());
         return;
     }
 
-    Serial.print("WiFi'ya baglanilamadi (durum kodu: ");
-    Serial.print(WiFi.status());
-    Serial.println("). 1=SSID bulunamadi 4=sifre/kimlik hatasi 6=baglanti koptu");
-    Serial.println("Kurulum Access Point'i aciliyor - /wifi sihirbazindan yeni ag girebilirsiniz.");
+    GwLog.print("WiFi'ya baglanilamadi (durum kodu: ");
+    GwLog.print(WiFi.status());
+    GwLog.println("). 1=SSID bulunamadi 4=sifre/kimlik hatasi 6=baglanti koptu");
+    GwLog.println("Kurulum Access Point'i aciliyor - /wifi sihirbazindan yeni ag girebilirsiniz.");
     startSetupAP();
 }
 
@@ -465,10 +499,10 @@ static const uint8_t ADDR_ESB[NRF_ADDR_LEN] = {TARGET_ADDR_ESB[0], TARGET_ADDR_E
 // Sunucudan gelen "send" mesaji: eskiden yerel /send formundan gelen alanlar
 // artik JSON olarak geliyor; paketleme ve nRF gonderimi ayni.
 bool handleCloudSend(JsonObjectConst f, const String &board, String &message) {
-    Serial.println("=== sunucudan etiket istegi geldi ===");
+    GwLog.println("=== sunucudan etiket istegi geldi ===");
 
     if (!nrfReady) {
-        Serial.println("REDDEDILDI: nRF24 hazir degil.");
+        GwLog.println("REDDEDILDI: nRF24 hazir degil.");
         message = "HATA: nRF24L01 modulu baslatilamadi (kablo/pin baglantisini kontrol edin).";
         return false;
     }
@@ -490,41 +524,41 @@ bool handleCloudSend(JsonObjectConst f, const String &board, String &message) {
     fields.allergens = f["allergens"] | "";
     fields.logoPresent = 0; // logo yukleme henuz eklenmedi
 
-    Serial.print("  business="); Serial.println(fields.business);
-    Serial.print("  name=");     Serial.println(fields.name);
-    Serial.print("  price=");    Serial.println(fields.price);
-    Serial.print("  board=");    Serial.println(board);
+    GwLog.print("  business="); GwLog.println(fields.business);
+    GwLog.print("  name=");     GwLog.println(fields.name);
+    GwLog.print("  price=");    GwLog.println(fields.price);
+    GwLog.print("  board=");    GwLog.println(board);
 
     uint8_t payload[TOTAL_LABEL_BYTES];
     PackLabelPayload(fields, payload);
 
-    Serial.print("  payload ilk 32 byte (hex): ");
+    GwLog.print("  payload ilk 32 byte (hex): ");
     for (int i = 0; i < 32; i++) {
-        if (payload[i] < 0x10) Serial.print('0');
-        Serial.print(payload[i], HEX);
-        Serial.print(' ');
+        if (payload[i] < 0x10) GwLog.print('0');
+        GwLog.print(payload[i], HEX);
+        GwLog.print(' ');
     }
-    Serial.println();
+    GwLog.println();
 
     const uint8_t *targetAddr = (board == "ESB") ? ADDR_ESB : ADDR_ESA;
-    Serial.print("  hedef adres: ");
-    Serial.print((char)targetAddr[0]); Serial.print((char)targetAddr[1]); Serial.println((char)targetAddr[2]);
+    GwLog.print("  hedef adres: ");
+    GwLog.print((char)targetAddr[0]); GwLog.print((char)targetAddr[1]); GwLog.println((char)targetAddr[2]);
 
-    Serial.println("  NRF24 uzerinden gonderim basliyor...");
+    GwLog.println("  NRF24 uzerinden gonderim basliyor...");
     SendResult result = NrfGateway_SendLabel(payload, targetAddr);
 
     bool ok;
     if (result.success) {
-        Serial.println("  SONUC: basarili, tum parcalar gonderildi.");
+        GwLog.println("  SONUC: basarili, tum parcalar gonderildi.");
         message = "OK: " + String(result.totalChunks) + " parca " + board + " adresine gonderildi.";
         ok = true;
     } else {
-        Serial.print("  SONUC: basarisiz, parca #");
-        Serial.println(result.lastChunkSent);
+        GwLog.print("  SONUC: basarisiz, parca #");
+        GwLog.println(result.lastChunkSent);
         message = "HATA: gonderim parca #" + String(result.lastChunkSent) + " icin basarisiz oldu (MAX_RT / karsilik yok).";
         ok = false;
     }
-    Serial.println("=== etiket istegi bitti ===");
+    GwLog.println("=== etiket istegi bitti ===");
     return ok;
 }
 
@@ -541,30 +575,138 @@ static void nrfAddressForSerial(const String &serial, uint8_t out[NRF_ADDR_LEN])
 // Sunucudan gelen "send_image" (resim modu): blob'u oldugu gibi parcalayip
 // aliciya gonderir. Ayrinti: docs/resim-modu.md
 bool handleCloudImage(const String &serial, const uint8_t *blob, size_t len, String &message) {
-    Serial.println("=== sunucudan resim istegi geldi ===");
+    GwLog.println("=== sunucudan resim istegi geldi ===");
     if (!nrfReady) {
         message = "HATA: nRF24L01 modulu baslatilamadi (kablo/pin baglantisini kontrol edin).";
         return false;
     }
     uint8_t addr[NRF_ADDR_LEN];
     nrfAddressForSerial(serial, addr);
-    Serial.print("  seri no: "); Serial.print(serial);
-    Serial.print("  boyut: "); Serial.print((unsigned)len); Serial.println(" byte");
+    GwLog.print("  seri no: "); GwLog.print(serial);
+    GwLog.print("  boyut: "); GwLog.print((unsigned)len); GwLog.println(" byte");
 
     ImageSendResult r = ImageSender_Send(blob, len, addr, CloudClient_Poll);
     message = r.message;
-    Serial.print("  SONUC: "); Serial.println(r.message);
-    Serial.println("=== resim istegi bitti ===");
+    // Baglanti kalitesi (ARC) sunucuya: durum, dolasim ve kapsama icin.
+    CloudClient_SendDeviceTelemetry(serial, r.quality >= 0 ? r.quality : NrfGateway_LinkQuality(), -1, -100, "", 0);
+    GwLog.print("  SONUC: "); GwLog.println(r.message);
+    GwLog.println("=== resim istegi bitti ===");
     return r.success;
+}
+
+// ---- Faz C: etiket komutlari, ayar, teshis, OTA ----
+static void fillInfo(const EslCmdResult &r, JsonObject info) {
+    if (r.quality >= 0) info["quality"] = r.quality;
+    if (r.hasTelemetry) {
+        info["batteryMv"] = r.batteryMv;
+        info["temp"] = r.temp;
+        info["fw"] = String(r.fwMajor) + "." + String(r.fwMinor);
+        info["page"] = r.page;
+    }
+}
+
+bool handleDeviceCmd(const String &serial, uint8_t code, const uint8_t *data, uint8_t len, JsonObject info, String &message) {
+    if (!nrfReady) {
+        message = "HATA: nRF24L01 modulu baslatilamadi.";
+        return false;
+    }
+    uint8_t addr[NRF_ADDR_LEN];
+    nrfAddressForSerial(serial, addr);
+    EslCmdResult r = EslCmd_Send(addr, code, data, len);
+    GwLog.printf("[komut] %s kod 0x%02X: %s (kalite %d)\n", serial.c_str(), code, r.message.c_str(), r.quality);
+    fillInfo(r, info);
+    message = r.message;
+    return r.ok;
+}
+
+void handleConfig(JsonObjectConst cfg) {
+    bool restart = false;
+    netPrefs.begin("net", false);
+    if (!cfg["channel"].isNull()) {
+        int ch = cfg["channel"].as<int>();
+        if (ch >= 0 && ch <= 125 && ch != NrfGateway_Channel()) {
+            netPrefs.putUChar("channel", (uint8_t)ch);
+            NrfGateway_SetChannel((uint8_t)ch);
+            GwLog.printf("[ayar] nRF kanali %d yapildi.\n", ch);
+        }
+    }
+    JsonObjectConst net = cfg["net"].as<JsonObjectConst>();
+    if (!net.isNull()) {
+        String mode = net["mode"] | "dhcp";
+        String ip = net["ip"] | "", mask = net["mask"] | "", gw = net["gateway"] | "", dns = net["dns"] | "";
+        if (mode != netPrefs.getString("mode", "dhcp") || ip != netPrefs.getString("ip", "") || mask != netPrefs.getString("mask", "")
+            || gw != netPrefs.getString("gw", "") || dns != netPrefs.getString("dns", "")) {
+            netPrefs.putString("mode", mode);
+            netPrefs.putString("ip", ip);
+            netPrefs.putString("mask", mask);
+            netPrefs.putString("gw", gw);
+            netPrefs.putString("dns", dns);
+            restart = true;
+            GwLog.printf("[ayar] ag: %s %s - yeniden baslatilacak.\n", mode.c_str(), ip.c_str());
+        }
+        String proxy = net["proxy"] | "";
+        if (proxy.length()) GwLog.println("[ayar] UYARI: proxy bu firmware'de desteklenmiyor, dogrudan baglaniliyor.");
+        if (!net["vlan"].isNull()) GwLog.println("[ayar] UYARI: VLAN etiketi ESP32 WiFi'de desteklenmiyor (anahtar/AP tarafinda ayarlayin).");
+    }
+    netPrefs.end();
+    if (restart) restartAtMillis = millis() + 2000;
+}
+
+void handleDiag(JsonArrayConst serials, JsonObject result) {
+    JsonArray pings = result["pings"].to<JsonArray>();
+    for (JsonVariantConst v : serials) {
+        String serial = v.as<String>();
+        JsonObject p = pings.add<JsonObject>();
+        p["serial"] = serial;
+        if (!nrfReady) { p["ok"] = false; p["message"] = "nRF hazir degil"; continue; }
+        uint8_t addr[NRF_ADDR_LEN];
+        nrfAddressForSerial(serial, addr);
+        EslCmdResult r = EslCmd_Send(addr, ESL_CMD_PING, nullptr, 0);
+        p["ok"] = r.ok;
+        if (r.quality >= 0) p["quality"] = r.quality;
+        p["message"] = r.message;
+        if (r.ok) CloudClient_SendDeviceTelemetry(serial, r.quality, r.hasTelemetry ? r.batteryMv : -1, r.hasTelemetry ? r.temp : -100,
+                                                  r.hasTelemetry ? String(r.fwMajor) + "." + String(r.fwMinor) : String(""), r.hasTelemetry ? r.page : 0);
+        CloudClient_Poll();
+    }
+}
+
+static void otaReport(const OtaJob &job, const char *status, int progress, const String &message) {
+    GwLog.printf("[ota] %s %d%% %s\n", status, progress, message.c_str());
+    CloudClient_SendOtaStatus(job.reqId, status, progress, message, job.version);
+}
+
+void handleOta(JsonObjectConst msg) {
+    OtaJob job;
+    job.reqId = msg["reqId"] | "";
+    job.target = msg["target"] | "gateway";
+    job.serial = msg["serial"] | "";
+    job.url = msg["url"] | "";
+    job.sha256 = msg["sha256"] | "";
+    job.signature = msg["signature"] | "";
+    job.version = msg["version"] | "";
+    job.size = msg["size"] | 0;
+    if (!job.url.length() || job.size == 0 || job.sha256.length() != 64) {
+        otaReport(job, "failed", 0, "eksik OTA bilgisi");
+        return;
+    }
+    if (job.target == "esl") {
+        if (!nrfReady) { otaReport(job, "failed", 0, "nRF hazir degil"); return; }
+        uint8_t addr[NRF_ADDR_LEN];
+        nrfAddressForSerial(job.serial, addr);
+        Ota_RunEsl(job, addr, otaReport, CloudClient_Poll);
+        return;
+    }
+    if (Ota_RunGateway(job, otaReport, CloudClient_Poll)) restartAtMillis = millis() + 1500;
 }
 
 // Admin panelinden gonderilen komutlar.
 void handleCloudCommand(const String &command) {
     if (command == "restart") {
-        Serial.println("Sunucudan yeniden baslatma komutu geldi.");
+        GwLog.println("Sunucudan yeniden baslatma komutu geldi.");
         restartAtMillis = millis() + 500;
     } else if (command == "wifi_reset") {
-        Serial.println("Sunucudan WiFi sifirlama komutu geldi - kayitli ag siliniyor, kurulum moduna gecilecek.");
+        GwLog.println("Sunucudan WiFi sifirlama komutu geldi - kayitli ag siliniyor, kurulum moduna gecilecek.");
         clearWifiCreds();
         restartAtMillis = millis() + 500;
     }
@@ -589,7 +731,7 @@ void startSetupWebServer() {
     server.onNotFound(handleCaptiveRedirect);
 
     server.begin();
-    Serial.println("Kurulum web sayfasi basladi: http://192.168.4.1/wifi");
+    GwLog.println("Kurulum web sayfasi basladi: http://192.168.4.1/wifi");
 }
 
 bool hasSavedWifi = false;
@@ -611,10 +753,10 @@ void setup() {
     String suffixLower = uniqueSuffix;
     suffixLower.toLowerCase();
     mdnsHostnameFull = String(MDNS_HOSTNAME) + "-" + suffixLower;
-    Serial.print("Gateway kimligi: ");
-    Serial.print(gatewayId);
-    Serial.print("  firmware: ");
-    Serial.println(FW_VERSION);
+    GwLog.print("Gateway kimligi: ");
+    GwLog.print(gatewayId);
+    GwLog.print("  firmware: ");
+    GwLog.println(FW_VERSION);
 
     hasSavedWifi = loadSavedSSID().length() > 0;
     connectWiFi();
@@ -622,8 +764,8 @@ void setup() {
     // nRF24L01 SPI hatlari - config.h'daki NRF_*_PIN tanimlariyla birebir eslesir.
     SPI.begin(NRF_SCK_PIN, NRF_MISO_PIN, NRF_MOSI_PIN, NRF_CSN_PIN);
 
-    nrfReady = NrfGateway_Init();
-    Serial.println(nrfReady ? "nRF24L01 hazir." : "nRF24L01 baslatilamadi!");
+    nrfReady = NrfGateway_Init(loadChannel());
+    GwLog.println(nrfReady ? "nRF24L01 hazir." : "nRF24L01 baslatilamadi!");
 
     if (apMode) {
         startSetupWebServer();
@@ -639,6 +781,12 @@ void setup() {
     cfg.nrfReady = nrfReady;
     CloudClient_Begin(cfg, handleCloudSend, handleCloudCommand);
     CloudClient_SetImageHandler(handleCloudImage);
+    CloudHandlers h;
+    h.onDeviceCmd = handleDeviceCmd;
+    h.onConfig = handleConfig;
+    h.onDiag = handleDiag;
+    h.onOta = handleOta;
+    CloudClient_SetHandlers(h);
 }
 
 unsigned long lastWifiCheckMillis = 0;
@@ -656,7 +804,7 @@ void loop() {
         if (WiFi.softAPgetStationNum() > 0) {
             lastApActivityMillis = millis();
         } else if (hasSavedWifi && millis() - lastApActivityMillis > AP_RETRY_TIMEOUT_MS) {
-            Serial.println("Kurulum modunda islem yapilmadi, kayitli ag icin yeniden baslatiliyor...");
+            GwLog.println("Kurulum modunda islem yapilmadi, kayitli ag icin yeniden baslatiliyor...");
             delay(100);
             ESP.restart();
         }
@@ -669,14 +817,14 @@ void loop() {
             // istemcisi kendisi yeniden kurar.
             lastWifiCheckMillis = millis();
             if (WiFi.status() != WL_CONNECTED) {
-                Serial.println("WiFi baglantisi koptu, yeniden baglaniliyor...");
+                GwLog.println("WiFi baglantisi koptu, yeniden baglaniliyor...");
                 WiFi.reconnect();
             }
         }
     }
 
     if (restartAtMillis != 0 && millis() > restartAtMillis) {
-        Serial.println("Yeniden baslatiliyor...");
+        GwLog.println("Yeniden baslatiliyor...");
         delay(100);
         ESP.restart();
     }

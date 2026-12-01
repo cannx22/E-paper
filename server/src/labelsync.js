@@ -106,6 +106,21 @@ function productData(p, businessName, ctx = {}) {
   };
 }
 
+// Coklu urun (slot) etiketi: slot N urununun alanlari "_N" sonekiyle
+// ({{urun_adi_2}}, {{fiyat_2}} ...) tasarima eklenir. Fiyat her slot icin
+// etiketin subesine gore cozulur.
+function slotData(dv, levels, lows) {
+  const pricing = require('./pricing');
+  const out = {};
+  for (const s of dv.slot_rows || []) {
+    const row = s.row;
+    const eff = pricing.resolvePrice(row, levels.get(row.id) || [], { branchId: dv.branch_id, regionId: dv.region_id, listCode: dv.price_list_code });
+    const d = productData({ ...row, price: eff.price, old_price: eff.oldPrice }, '', { lowest30: lows.get(row.id) });
+    for (const [k, v] of Object.entries(d)) if (k !== 'isletme' && k !== 'sube' && k !== 'raf') out[k + '_' + s.slot] = v;
+  }
+  return out;
+}
+
 // Urun -> klasik 2.13" alan modu (labels.js cleanFields ile ayni anahtarlar).
 function productFields(p, businessName) {
   return {
@@ -135,13 +150,19 @@ function stable(o) {
 
 const DEVICE_SELECT = `
   SELECT dv.id, dv.name, dv.state, dv.dealer_id, dv.tenant_id, dv.branch_id, dv.gateway_id, dv.model_id, dv.product_id, dv.template_id,
-         dv.needs_sync, dv.last_update_ok, dv.last_content, dv.last_image_hash,
+         dv.needs_sync, dv.last_update_ok, dv.last_content, dv.last_image_hash, dv.page_hashes,
          coalesce(tn.name, d.name) AS dealer_name,
          m.id AS m_id, m.name AS m_name, m.width_px, m.height_px, m.colors, m.rotation,
          p.id AS p_id, p.active AS p_active, to_jsonb(p) - 'image' AS product_row,
          b.name AS branch_name, b.region_id, b.price_list_code, z.name AS zone_name,
-         (SELECT j.image_hash FROM update_jobs j WHERE j.serial = dv.id AND j.status IN ('queued', 'sending', 'received')
+         (SELECT j.image_hash FROM update_jobs j WHERE j.serial = dv.id AND j.page = 1 AND j.status IN ('queued', 'sending', 'received')
            ORDER BY j.id DESC LIMIT 1) AS pending_hash,
+         (SELECT jsonb_object_agg(j.page::text, j.image_hash) FROM update_jobs j WHERE j.serial = dv.id AND j.page > 1
+             AND j.status IN ('queued', 'sending', 'received')) AS pending_page_hashes,
+         (SELECT jsonb_agg(jsonb_build_object('slot', x.slot, 'row', to_jsonb(xp) - 'image') ORDER BY x.slot)
+            FROM device_products x JOIN products xp ON xp.id = x.product_id WHERE x.device_id = dv.id) AS slot_rows,
+         (SELECT jsonb_agg(jsonb_build_object('page', pg.page, 'templateId', pg.template_id) ORDER BY pg.page)
+            FROM device_pages pg WHERE pg.device_id = dv.id AND pg.page > 1 AND pg.template_id IS NOT NULL) AS extra_pages,
          (SELECT j.fields FROM update_jobs j WHERE j.serial = dv.id AND j.status IN ('queued', 'sending', 'received')
            ORDER BY j.id DESC LIMIT 1) AS pending_fields
     FROM devices dv
@@ -165,7 +186,8 @@ async function selectDevices(user, sel) {
   }
   if (Array.isArray(sel.productIds) && sel.productIds.length) {
     params.push(sel.productIds.map(Number).filter(Number.isSafeInteger));
-    conds.push(`dv.product_id = ANY($${params.length}::bigint[])`);
+    conds.push(`(dv.product_id = ANY($${params.length}::bigint[])
+                 OR EXISTS (SELECT 1 FROM device_products x WHERE x.device_id = dv.id AND x.product_id = ANY($${params.length}::bigint[])))`);
   }
   if (sel.pending) conds.push('(dv.needs_sync OR dv.last_update_ok IS FALSE)');
   return db.many(`${DEVICE_SELECT} WHERE ${conds.join(' AND ')} ORDER BY dv.id LIMIT ${MAX_DEVICES + 1}`, params);
@@ -204,7 +226,7 @@ function templateResolver() {
     }
     return defaults.get(key);
   }
-  return async (dv, explicitOnly) => {
+  const resolve = async (dv, explicitOnly) => {
     if (dv.template_id) {
       const d = await loadDesign(dv.template_id);
       if (d && (d.dealer_id === null || (d.dealer_id === dv.dealer_id && (d.tenant_id === null || d.tenant_id === dv.tenant_id)))) return d;
@@ -212,6 +234,12 @@ function templateResolver() {
     const id = await defaultFor(dv.dealer_id, dv.tenant_id, dv.model_id, explicitOnly);
     return id ? loadDesign(id) : null;
   };
+  // Ek sayfa sablonu (device_pages): ayni sahiplik kurali.
+  resolve.page = async (dv, templateId) => {
+    const d = await loadDesign(templateId);
+    return d && (d.dealer_id === null || (d.dealer_id === dv.dealer_id && (d.tenant_id === null || d.tenant_id === dv.tenant_id))) ? d : null;
+  };
+  return resolve;
 }
 
 // Etiketleri gunceller. Doner: { batchId, queued, unchanged, skipped: [{serial, message}], devices }
@@ -230,7 +258,7 @@ async function syncDevices(user, devices, opts = {}) {
   const skipped = [];
   // Seviyeli fiyatlar ve "son 30 gun en dusuk" tek seferde yuklenir.
   const pricing = require('./pricing');
-  const pids = [...new Set(devices.map((d) => d.p_id).filter(Boolean))];
+  const pids = [...new Set(devices.flatMap((d) => [d.p_id, ...(d.slot_rows || []).map((x) => x.row.id)]).filter(Boolean))];
   const levels = await pricing.pricesFor(pids);
   const lows = await pricing.lowest30(pids);
 
@@ -263,6 +291,7 @@ async function syncDevices(user, devices, opts = {}) {
       } else {
         if (!design) { skip(`${model.name} ekranı için şablon yok; Ürünler → Ekran Şablonları'ndan seçin`); continue; }
         const data = productData(product, dv.dealer_name, dataCtx);
+        Object.assign(data, slotData(dv, levels, lows));
         const rkey = `${design.id}:${design.version}:${model.id}:${stable(data)}`;
         let r = renders.get(rkey);
         if (!r) {
@@ -275,16 +304,38 @@ async function syncDevices(user, devices, opts = {}) {
         }
         if (r.error) { skip(r.error); continue; }
         if (!opts.force && ((dv.last_update_ok && dv.last_image_hash === r.hash) || dv.pending_hash === r.hash)) {
-          unchanged.push(dv.id);
-          continue;
-        }
-        item = {
+          if (!(dv.extra_pages || []).length) { unchanged.push(dv.id); continue; }
+        } else item = {
           fields: { design: design.name, product: product.code, ...data },
           image: r.blob, imageHash: r.hash, designId: design.id, designVersion: design.version,
         };
       }
       const target = await resolveTarget(user, dv.id, null, cache);
-      items.push({ ...target, ...item });
+      const before = items.length;
+      if (item) items.push({ ...target, ...item });
+      // Cok sayfali etiket: her ek sayfa ayri bir is (page) olarak gider.
+      if (!legacy || design) {
+        const data = { ...productData(product, dv.dealer_name, dataCtx), ...slotData(dv, levels, lows) };
+        for (const pg of dv.extra_pages || []) {
+          const pd = await resolveTemplate.page(dv, pg.templateId);
+          if (!pd) { skip(`Sayfa ${pg.page} şablonu bulunamadı`); continue; }
+          const pkey = `${pd.id}:${pd.version}:${model.id}:${stable(data)}`;
+          let pr = renders.get(pkey);
+          if (!pr) {
+            try { pr = await R.renderPanel(R.docForModel(pd.doc, pd.screen_model_id, model), data, model); } catch (err) { pr = { error: err.message }; }
+            renders.set(pkey, pr);
+          }
+          if (pr.error) { skip(`Sayfa ${pg.page}: ${pr.error}`); continue; }
+          const sent = (dv.page_hashes || {})[String(pg.page)];
+          const pend = (dv.pending_page_hashes || {})[String(pg.page)];
+          if (!opts.force && (sent === pr.hash || pend === pr.hash)) continue;
+          // Sayfa numarasi resim basligindaki flags baytinda (bit 0-2 = sayfa - 1).
+          const blob = Buffer.from(pr.blob);
+          blob[3] = (blob[3] & 0xf8) | ((pg.page - 1) & 0x07);
+          items.push({ ...target, page: pg.page, fields: { design: pd.name, product: product.code, page: pg.page }, image: blob, imageHash: pr.hash, designId: pd.id, designVersion: pd.version });
+        }
+      }
+      if (items.length === before) unchanged.push(dv.id);
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;
       skip(err.message.replace(/^HATA:\s*/, ''));
@@ -295,7 +346,7 @@ async function syncDevices(user, devices, opts = {}) {
   if (opts.dryRun) return out;
 
   // Islenen (kuyruga eklenen veya zaten guncel) etiketlerde bekleyen degisiklik kalmaz.
-  const done = items.map((i) => i.serial).concat(unchanged);
+  const done = [...new Set(items.map((i) => i.serial).concat(unchanged))];
   if (done.length) await db.query('UPDATE devices SET needs_sync = FALSE WHERE id = ANY($1)', [done]);
   if (items.length) {
     const name = opts.name || `Ürün güncellemesi (${items.length} etiket)`;
@@ -312,7 +363,8 @@ async function sync(user, sel, opts) {
 // Urunu degisen / eslestirmesi degisen etiketleri "bekleyen" olarak isaretle.
 async function markProducts(client, productIds) {
   if (!productIds.length) return;
-  await client.query('UPDATE devices SET needs_sync = TRUE WHERE product_id = ANY($1::bigint[])', [productIds]);
+  await client.query(`UPDATE devices SET needs_sync = TRUE WHERE product_id = ANY($1::bigint[])
+                         OR id IN (SELECT device_id FROM device_products WHERE product_id = ANY($1::bigint[]))`, [productIds]);
 }
 
 module.exports = { sync, syncDevices, selectDevices, markProducts, productData, productFields, formatPrice, isLegacyModel, stable, hash: (b) => crypto.createHash('sha256').update(b).digest('hex') };

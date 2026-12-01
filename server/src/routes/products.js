@@ -1076,13 +1076,30 @@ api.post('/devices/:serial/product', requireAssign, async (req, res) => {
   if (!unbind && !product) fail(404, 'Ürün bulunamadı.');
   if (product && Number(product.tenant_id) !== Number(dv.tenant_id)) fail(400, 'Ürün ile etiket aynı firmaya ait değil.');
   const pid = product ? product.id : null;
-  await db.query('UPDATE devices SET product_id = $2, needs_sync = $3 WHERE id = $1', [serial, pid, !!pid]);
+  await db.tx(async (c) => {
+    await c.query('UPDATE devices SET product_id = $2, needs_sync = $3 WHERE id = $1', [serial, pid, !!pid]);
+    // Esleme gecmisi (slot 1)
+    if (String(dv.product_id || '') !== String(pid || '')) {
+      await c.query(`UPDATE device_assignments SET unassigned_at = now(), unassigned_by = $2 WHERE device_id = $1 AND slot = 1 AND unassigned_at IS NULL`, [serial, req.user.username]);
+      if (pid) await c.query('INSERT INTO device_assignments (device_id, slot, product_id, product_name, assigned_by) VALUES ($1, 1, $2, $3, $4)', [serial, pid, product.name, req.user.username]);
+    }
+  });
   await audit.log(req.user, 'device.product', {
     entityType: 'device', entityId: serial, dealerId: dv.dealer_id, tenantId: dv.tenant_id, branchId: dv.branch_id,
     message: product ? `${product.name} ürününe bağlandı` : 'Ürün bağlantısı kaldırıldı',
     details: { before: { productId: dv.product_id }, after: { productId: pid } },
   });
-  res.json({ ok: true, serial, productId: pid, productName: product ? product.name : null });
+  // Eslestirme sonrasi test gonderimi: etiket hemen yeni urunu gostersin.
+  let test = null;
+  if (pid && b.send !== false && P.canAt(req.user, 'label.send', dv.branch_id)) {
+    try {
+      const r = await sync.sync(req.user, { serials: [serial] }, { name: `Eşleştirme sonrası gönderim (${serial})`, source: 'product' });
+      test = { batchId: r.batchId, queued: r.queued, unchanged: r.unchanged, skipped: r.skipped };
+    } catch (err) {
+      test = { error: err.message };
+    }
+  }
+  res.json({ ok: true, serial, productId: pid, productName: product ? product.name : null, test });
 });
 
 // Etikete ozel sablon (bos = ekran varsayilani).

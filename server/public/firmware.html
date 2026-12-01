@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firmware (OTA)</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">Gateway ve etiket yazılımlarının imzalı, aşamalı güncellemesi</div><h2 class="page-title"><i class="ti ti-cloud-upload me-2"></i>Firmware (OTA)</h2></div>
+    <div class="col-auto ms-auto"><div class="btn-list">
+      <button class="btn" id="pubKeyBtn"><i class="ti ti-key me-1"></i>İmza Açık Anahtarı</button>
+      <button class="btn btn-primary" id="uploadBtn"><i class="ti ti-upload me-1"></i>Sürüm Yükle</button>
+    </div></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-cards mb-3">
+      <div class="col-md-6"><div class="card"><div class="card-header"><h3 class="card-title"><i class="ti ti-router me-2 text-secondary"></i>Gateway sürümleri (sahada)</h3></div><div class="card-body" id="verGw"></div></div></div>
+      <div class="col-md-6"><div class="card"><div class="card-header"><h3 class="card-title"><i class="ti ti-tag me-2 text-secondary"></i>Etiket sürümleri (sahada)</h3></div><div class="card-body" id="verEsl"></div></div></div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header"><h3 class="card-title">Sürümler</h3></div>
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>Hedef</th><th>Sürüm</th><th>Boyut / SHA-256</th><th>Durum</th><th>Kurulu</th><th>Yükleyen</th><th class="w-1"></th></tr></thead>
+        <tbody id="relBody"><tr><td colspan="7" class="text-secondary">Yükleniyor...</td></tr></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">Dağıtımlar</h3></div>
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>#</th><th>Sürüm</th><th>Kapsam</th><th>Aşama</th><th>İlerleme</th><th>Durum</th><th>Başlatan</th><th class="w-1"></th></tr></thead>
+        <tbody id="roBody"></tbody></table></div>
+      <div class="card-footer small text-secondary">
+        Aşamalı dağıtım önce seçilen yüzde kadar hedefe gönderir (ör. %5). Sorun yoksa "İlerlet" ile %25 → %100'e çıkarın. Hata oranı %20'yi geçerse (en az 3 hata) dağıtım kendiliğinden durur.
+        Gateway dosyayı indirir, SHA-256 özetini ve ECDSA imzasını doğrular; doğrulama geçmezse yazmaz. Başarı, gateway yeni sürümle yeniden bağlanınca kesinleşir.
+      </div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
+var releases = [], tenants = [], branches = [], dealers = [];
+var REL_STATUS = {draft: ['Taslak', 'secondary'], published: ['Yayında', 'green'], withdrawn: ['Geri çekildi', 'red']};
+var RO_COLOR = {running: 'blue', paused: 'yellow', completed: 'green', rolled_back: 'orange', cancelled: 'secondary'};
+function versions(list, el){
+  var tot = list.reduce(function(a, x){ return a + x.n; }, 0);
+  $(el).innerHTML = tot ? list.map(function(x){
+    return '<div class="d-flex align-items-center mb-1"><span class="mono me-2" style="width:90px">' + e(x.v) + '</span><div class="progress flex-fill me-2"><div class="progress-bar" style="width:' + (x.n * 100 / tot) + '%"></div></div><span class="small text-secondary">' + x.n + '</span></div>';
+  }).join('') : '<span class="text-secondary">Kayıt yok.</span>';
+}
+function load(){
+  return Promise.all([App.apiRequest('GET', '/api/firmware'), App.apiRequest('GET', '/api/firmware/rollouts')]).then(function(r){
+    releases = r[0].releases;
+    versions(r[0].versions.gateway, 'verGw'); versions(r[0].versions.esl, 'verEsl');
+    $('relBody').innerHTML = releases.length ? releases.map(function(x){
+      var st = REL_STATUS[x.status];
+      return '<tr><td><span class="badge bg-' + (x.target === 'gateway' ? 'blue' : 'purple') + '-lt">' + x.targetLabel + '</span>' + (x.modelCodes.length ? '<div class="small text-secondary">' + e(x.modelCodes.join(', ')) + '</div>' : '') + '</td>' +
+        '<td class="mono fw-bold">' + e(x.version) + (x.notes ? '<div class="small text-secondary fw-normal text-truncate" style="max-width:260px" title="' + e(x.notes) + '">' + e(x.notes) + '</div>' : '') + '</td>' +
+        '<td class="small">' + Math.round(x.size / 1024) + ' KB<div class="mono text-secondary" title="' + e(x.sha256) + '">' + e(x.sha256.slice(0, 16)) + '…</div></td>' +
+        '<td><span class="badge bg-' + st[1] + '-lt">' + st[0] + '</span></td><td>' + (x.installed || 0) + '</td>' +
+        '<td class="small">' + e(x.createdBy || '') + '<div class="text-secondary">' + App.formatRelative(x.createdAt) + '</div></td>' +
+        '<td><div class="btn-list flex-nowrap">' +
+          (x.status === 'published' ? '<button class="btn btn-sm btn-primary" data-ro="' + x.id + '"><i class="ti ti-rocket me-1"></i>Dağıt</button>' : '') +
+          (x.status !== 'published' ? '<button class="btn btn-sm" data-st="published" data-id="' + x.id + '">Yayınla</button>' : '<button class="btn btn-sm" data-st="withdrawn" data-id="' + x.id + '">Geri çek</button>') +
+          '<button class="btn btn-sm btn-ghost-danger" data-del="' + x.id + '" title="Sil"><i class="ti ti-trash"></i></button></div></td></tr>';
+    }).join('') : App.emptyRow(7, 'Henüz sürüm yüklenmedi', 'ti-cloud-upload');
+    $('roBody').innerHTML = r[1].length ? r[1].map(function(o){
+      var c = o.counts || {}, tot = Object.keys(c).reduce(function(a, k){ return a + c[k]; }, 0);
+      var bar = function(n, cls){ return n ? '<div class="progress-bar ' + cls + '" style="width:' + (n * 100 / tot) + '%"></div>' : ''; };
+      var sc = o.scope || {};
+      var nameOf = function(list, id, key){ var x = list.filter(function(i){ return String(i.id) === String(id); })[0]; return x ? x[key || 'name'] : '#' + id; };
+      var scope = sc.gatewayIds ? sc.gatewayIds.length + ' gateway' : sc.serials ? sc.serials.length + ' etiket' : [sc.tenantId ? nameOf(tenants, sc.tenantId) : '', sc.branchId ? nameOf(branches, sc.branchId) : '', sc.dealerId ? 'bayi #' + sc.dealerId : ''].filter(Boolean).join(', ') || 'tümü';
+      var act = function(a, label, cls){ return '<button class="btn btn-sm ' + (cls || '') + '" data-act="' + a + '" data-id="' + o.id + '">' + label + '</button>'; };
+      var acts = '<button class="btn btn-sm" data-detail="' + o.id + '"><i class="ti ti-list"></i></button>';
+      if (o.status === 'running') acts += act('advance', 'İlerlet') + act('pause', 'Duraklat');
+      if (o.status === 'paused') acts += act('resume', 'Devam') + act('retry', 'Hatalıları dene');
+      if (o.status === 'running' || o.status === 'paused' || o.status === 'completed') acts += act('rollback', 'Geri al', 'btn-ghost-warning');
+      if (o.status === 'running' || o.status === 'paused') acts += act('cancel', 'İptal', 'btn-ghost-danger');
+      return '<tr><td>' + o.id + '</td><td class="mono">' + e(o.version) + ' <span class="badge bg-' + (o.target === 'gateway' ? 'blue' : 'purple') + '-lt">' + (o.target === 'gateway' ? 'GW' : 'ESL') + '</span></td>' +
+        '<td class="small">' + e(scope) + '</td><td>%' + o.stagePct + '</td>' +
+        '<td style="min-width:180px"><div class="progress progress-separated mb-1">' + bar(c.success, 'bg-green') + bar(c.sent, 'bg-blue') + bar(c.downloading, 'bg-azure') + bar(c.failed, 'bg-red') + bar(c.skipped, 'bg-secondary') + '</div>' +
+          '<div class="small text-secondary">' + (c.success || 0) + ' başarılı · ' + ((c.sent || 0) + (c.downloading || 0)) + ' sürüyor · ' + (c.failed || 0) + ' hata · ' + (c.pending || 0) + ' bekliyor / ' + tot + '</div></td>' +
+        '<td><span class="badge bg-' + RO_COLOR[o.status] + '-lt">' + e(o.statusLabel) + '</span></td><td class="small">' + e(o.createdBy || '') + '<div class="text-secondary">' + App.formatRelative(o.createdAt) + '</div></td>' +
+        '<td><div class="btn-list flex-nowrap">' + acts + '</div></td></tr>';
+    }).join('') : App.emptyRow(8, 'Dağıtım yok', 'ti-rocket');
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+}
+function readFile(f){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(String(r.result).split(',')[1]); }; r.onerror = rej; r.readAsDataURL(f); }); }
+$('uploadBtn').addEventListener('click', function(){
+  App.dialog({ title: 'Firmware sürümü yükle', okText: 'Yükle ve İmzala', size: 'modal-lg',
+    html: '<div class="row g-2"><div class="col-md-4"><label class="form-label">Hedef</label><select class="form-select" name="target"><option value="gateway">Gateway (ESP32 .bin)</option><option value="esl">Etiket (STM32)</option></select></div>' +
+      '<div class="col-md-4"><label class="form-label required">Sürüm</label><input class="form-control mono" name="version" placeholder="2.5.0" required></div>' +
+      '<div class="col-md-4"><label class="form-label">Uyumlu modeller (etiket)</label><input class="form-control mono" name="models" placeholder="EPD29-BWR, EPD42-BW"></div>' +
+      '<div class="col-12"><label class="form-label required">Dosya</label><input type="file" class="form-control" name="file" accept=".bin,.hex,application/octet-stream" required><div class="form-hint">En fazla 4 MB. Yüklenince SHA-256 özeti alınır ve sunucunun ECDSA P-256 anahtarıyla imzalanır.</div></div>' +
+      '<div class="col-12"><label class="form-label">Sürüm notları</label><textarea class="form-control" name="notes" rows="3"></textarea></div></div>',
+    onOk: function(body){
+      var f = body.querySelector('[name=file]').files[0];
+      if (!f) { App.toast('Dosya seçin.', 'warning'); return false; }
+      return readFile(f).then(function(b64){
+        return App.apiRequest('POST', '/api/firmware', {target: body.querySelector('[name=target]').value, version: body.querySelector('[name=version]').value, notes: body.querySelector('[name=notes]').value,
+          modelCodes: body.querySelector('[name=models]').value.split(',').map(function(x){ return x.trim(); }).filter(Boolean), file: b64});
+      }).then(function(r){ App.toast(r.version + ' yüklendi (taslak). Yayınlayıp dağıtabilirsiniz.'); load(); return true; })
+        .catch(function(err){ App.toast(err.message, 'danger'); return false; });
+    }
+  });
+});
+$('pubKeyBtn').addEventListener('click', function(){
+  App.apiRequest('GET', '/api/firmware/public-key').then(function(pem){
+    App.dialog({ title: 'İmza açık anahtarı (ECDSA P-256)', okText: 'Kopyala', html: '<p class="text-secondary small">Bu anahtar gateway firmware\'ine (include/ota_pubkey.h) gömülür; gateway indirdiği dosyayı bununla doğrular. Sunucu anahtarı DATA_DIR/fw-sign.pem dosyasında ya da FW_SIGN_KEY ortam değişkenindedir — yedekleyin.</p><pre class="small">' + e(pem) + '</pre>',
+      onOk: function(){ App.copyText(pem); return true; } });
+  });
+});
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-st],[data-del],[data-ro],[data-act],[data-detail]');
+  if (!b) return;
+  if (b.dataset.st) {
+    App.apiRequest('POST', '/api/firmware/' + b.dataset.id + '/status', {status: b.dataset.st}).then(load).catch(function(err){ App.toast(err.message, 'danger'); });
+  } else if (b.dataset.del) {
+    App.confirm('Sürüm silinsin mi?', {danger: true, okText: 'Sil'}).then(function(ok){ if (ok) App.apiRequest('DELETE', '/api/firmware/' + b.dataset.del).then(load).catch(function(err){ App.toast(err.message, 'danger'); }); });
+  } else if (b.dataset.ro) {
+    startRollout(releases.filter(function(x){ return String(x.id) === b.dataset.ro; })[0]);
+  } else if (b.dataset.detail) {
+    App.apiRequest('GET', '/api/firmware/rollouts/' + b.dataset.detail).then(function(o){
+      App.dialog({ title: 'Dağıtım #' + o.id + ' — ' + o.version, okText: 'Kapat', size: 'modal-lg', noCancel: true,
+        html: '<div class="table-responsive" style="max-height:420px"><table class="table table-sm"><thead><tr><th>Hedef</th><th>Önceki</th><th>Durum</th><th>Mesaj</th><th>Zaman</th></tr></thead><tbody>' +
+          o.targets.map(function(t){ return '<tr><td><span class="mono">' + e(t.id) + '</span> ' + e(t.name || '') + '</td><td class="mono">' + e(t.fromVersion || '-') + '</td><td>' + e(t.statusLabel) + '</td><td class="small">' + e(t.message || '') + '</td><td class="small">' + App.formatRelative(t.updatedAt) + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' });
+    });
+  } else if (b.dataset.act) {
+    var a = b.dataset.act, body = {};
+    var go = function(){ App.apiRequest('POST', '/api/firmware/rollouts/' + b.dataset.id + '/' + a, body).then(function(r){ App.toast(r.message); load(); }).catch(function(err){ App.toast(err.message, 'danger'); }); };
+    if (a === 'advance') {
+      App.prompt('Aşamayı ilerlet', 'Yeni aşama yüzdesi (1-100)', '100', {type: 'number', okText: 'İlerlet'}).then(function(v){ if (v) { body.stagePct = Number(v); go(); } });
+    } else if (a === 'rollback' || a === 'cancel') {
+      App.confirm(a === 'rollback' ? 'Güncellenen hedefler önceki sürüme döndürülsün mü?' : 'Dağıtım iptal edilsin mi?', {danger: true}).then(function(ok){ if (ok) go(); });
+    } else go();
+  }
+});
+function startRollout(rel){
+  App.dialog({ title: rel.version + ' dağıtımı', okText: 'Dağıtımı Başlat', size: 'modal-lg',
+    html: '<div class="row g-2"><div class="col-md-6"><label class="form-label">Firma</label><select class="form-select" name="tenantId"><option value="">Tüm firmalar</option>' + tenants.map(function(t){ return '<option value="' + t.id + '">' + e(t.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="col-md-6"><label class="form-label">Şube</label><select class="form-select" name="branchId"><option value="">Tüm şubeler</option>' + branches.map(function(b){ return '<option value="' + b.id + '">' + e((b.tenant_name ? b.tenant_name + ' / ' : '') + b.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="col-md-6"><label class="form-label">İlk aşama</label><select class="form-select" name="stagePct"><option value="5">%5 (pilot)</option><option value="25">%25</option><option value="50">%50</option><option value="100">%100 (hepsi)</option></select></div>' +
+      '<div class="col-md-6"><label class="form-label">Geri alma sürümü</label><select class="form-select" name="rollbackReleaseId"><option value="">Otomatik (önceki yayınlanan)</option>' +
+        releases.filter(function(x){ return x.target === rel.target && x.id !== rel.id; }).map(function(x){ return '<option value="' + x.id + '">' + e(x.version) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="col-12"><div class="alert alert-info mb-0" id="roPreview">Hedefler hesaplanıyor...</div></div></div>',
+    onOk: function(body){
+      var g = function(n){ return body.querySelector('[name=' + n + ']').value || null; };
+      return App.apiRequest('POST', '/api/firmware/rollouts', {releaseId: rel.id, stagePct: Number(g('stagePct')), rollbackReleaseId: g('rollbackReleaseId'), scope: {tenantId: g('tenantId'), branchId: g('branchId')}})
+        .then(function(){ App.toast('Dağıtım başladı.'); load(); return true; }).catch(function(err){ App.toast(err.message, 'danger'); return false; });
+    }
+  });
+  setTimeout(function(){
+    var all = document.querySelectorAll('body > .modal'), dlg = all[all.length - 1];
+    var pv = function(){
+      var g = function(n){ return dlg.querySelector('[name=' + n + ']').value || null; };
+      App.apiRequest('POST', '/api/firmware/preview', {releaseId: rel.id, scope: {tenantId: g('tenantId'), branchId: g('branchId')}}).then(function(r){
+        dlg.querySelector('#roPreview').innerHTML = '<b>' + r.total + '</b> hedef bu sürümde değil ve güncellenecek' + (r.sample.length ? ': <span class="mono small">' + r.sample.slice(0, 12).map(function(t){ return e(t.id) + (t.from ? ' (' + e(t.from) + ')' : ''); }).join(', ') + (r.total > 12 ? ' …' : '') + '</span>' : '.');
+      });
+    };
+    ['tenantId', 'branchId'].forEach(function(n){ dlg.querySelector('[name=' + n + ']').onchange = pv; });
+    pv();
+  }, 50);
+}
+App.meReady.then(function(){
+  return Promise.all([App.apiRequest('GET', '/api/tenants').catch(function(){ return []; }), App.apiRequest('GET', '/api/branches').catch(function(){ return []; })]).then(function(r){
+    tenants = Array.isArray(r[0]) ? r[0] : (r[0].tenants || []); branches = r[1];
+    load();
+  });
+});
+setInterval(function(){ if (!document.hidden) load(); }, 10000);
+</script>
+</body>
+</html>

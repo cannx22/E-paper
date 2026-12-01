@@ -34,6 +34,15 @@
           </div>
           <div class="form-hint mb-4">Cihaza ulaşılamayan güncelleme 30 sn, 2 dk, 10 dk... aralıklarla bu sayı kadar denenir. Gateway çevrimdışıyken güncelleme bekler; bu süre içinde gönderilemezse "Süresi doldu" olur.</div>
 
+          <h3 class="card-title">Etiket İzleme</h3>
+          <div class="row g-3 mb-2">
+            <div class="col-sm-6"><label class="form-label">Çevrimdışı eşiği (saat)</label><input class="form-control" name="device_offline_hours" type="number" min="1" max="720"></div>
+            <div class="col-sm-6"><label class="form-label">Kayıp eşiği (gün)</label><input class="form-control" name="device_lost_days" type="number" min="1" max="365"></div>
+            <div class="col-sm-6"><label class="form-label">Pil uyarı eşiği (%)</label><input class="form-control" name="battery_low_pct" type="number" min="1" max="99"></div>
+            <div class="col-sm-6"><label class="form-label">Yük dengeleme eşiği (iş)</label><input class="form-control" name="lb_queue_threshold" type="number" min="1"></div>
+          </div>
+          <div class="form-hint mb-4">Bu süreden uzun haber alınamayan etiket "Çevrimdışı", daha uzunsa "Kayıp" sayılır. Bir gateway'in kuyruğu eşiği aşarsa bekleyen işler etiketi iyi gören komşu gateway'e aktarılır.</div>
+
           <h3 class="card-title">Güvenlik</h3>
           <div class="mb-2"><label class="form-label">Minimum şifre uzunluğu</label><input class="form-control" name="password_min_length" type="number" min="6" max="64" style="max-width:140px"></div>
           <div class="form-hint">Şifreler ayrıca en az bir harf ve bir rakam içermeli. Art arda 5 hatalı girişte hesap 15 dakika kilitlenir.</div>
@@ -66,7 +75,7 @@ App.meReady.then(function(){ return App.apiRequest('GET', '/api/settings'); }).t
 form.addEventListener('submit', function(ev){
   ev.preventDefault();
   var d = App.formData(form);
-  ['password_min_length', 'queue_max_attempts', 'queue_ttl_hours', 'audit_retention_days'].forEach(function(k){ d[k] = parseInt(d[k], 10); });
+  ['password_min_length', 'queue_max_attempts', 'queue_ttl_hours', 'audit_retention_days', 'device_offline_hours', 'device_lost_days', 'battery_low_pct', 'lb_queue_threshold'].forEach(function(k){ d[k] = parseInt(d[k], 10); });
   App.apiRequest('POST', '/api/settings', d).then(function(){ App.toast('Ayarlar kaydedildi.'); setTimeout(function(){ location.reload(); }, 700); })
     .catch(function(err){ App.toast(err.message, 'danger'); });
 });
@@ -81,7 +90,8 @@ function loadModels(){
     document.getElementById('modelBody').innerHTML = list.length ? list.map(function(m){
       return '<tr><td><div class="fw-bold">' + e(m.name) + '</div><div class="small text-secondary mono">' + e(m.code) + (m.diagonal_in ? ' · ' + m.diagonal_in + '"' : '') + '</div></td>' +
         '<td class="mono">' + m.width_px + ' × ' + m.height_px + (m.rotation ? ' <span class="badge bg-azure-lt" title="Panele yazarken döndürme">↻ ' + m.rotation + '°</span>' : '') + '</td><td>' + e(COLORS[m.colors] || m.colors) + '</td>' +
-        '<td class="small">' + m.device_count + ' cihaz · <a href="/designs?modelId=' + m.id + '">' + m.design_count + ' tasarım</a></td>' +
+        '<td class="small">' + m.device_count + ' cihaz · <a href="/designs?modelId=' + m.id + '">' + m.design_count + ' tasarım</a>' +
+          '<div class="text-secondary">' + [m.battery_type, m.pages > 1 ? m.pages + ' sayfa' : '', m.slots > 1 ? m.slots + ' ürün' : '', m.has_led ? 'LED' : '', m.has_buttons ? 'buton' : '', m.has_nfc ? 'NFC' : ''].filter(Boolean).map(e).join(' · ') + '</div></td>' +
         '<td>' + App.activeBadge(m.active) + '</td><td><button class="btn btn-sm" data-edit="' + m.id + '">Düzenle</button></td></tr>';
     }).join('') : App.emptyRow(6, 'Model yok', 'ti-device-desktop');
   });
@@ -103,6 +113,17 @@ function modelDialog(m){
         Object.keys(ROTATIONS).map(function(k){ return '<option value="' + k + '"' + (String(m ? m.rotation || 0 : 0) === k ? ' selected' : '') + '>' + ROTATIONS[k] + '</option>'; }).join('') + '</select>' +
         '<div class="form-hint">Tasarım tuvali panele yazılırken bu kadar döndürülür. Etikette görüntü ters çıkarsa 90° ↔ 270° değiştirin.</div></div>' +
       '<div class="col-sm-4 d-flex align-items-end"><label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="active"' + (!m || m.active ? ' checked' : '') + '><span class="form-check-label">Aktif</span></label></div>' +
+      '<div class="col-12"><hr class="my-2"><div class="small text-secondary mb-1">Donanım özellikleri</div></div>' +
+      '<div class="col-sm-4"><label class="form-label">Pil tipi</label><input class="form-control" name="battery_type" placeholder="CR2450 x2" value="' + e(m && m.battery_type || '') + '"></div>' +
+      '<div class="col-sm-4"><label class="form-label">Dolu pil (mV)</label><input class="form-control" type="number" name="battery_mv_full" value="' + (m && m.battery_mv_full || '') + '"></div>' +
+      '<div class="col-sm-4"><label class="form-label">Boş pil (mV)</label><input class="form-control" type="number" name="battery_mv_empty" value="' + (m && m.battery_mv_empty || '') + '"></div>' +
+      '<div class="col-sm-3"><label class="form-label">Sayfa</label><input class="form-control" type="number" name="pages" min="1" max="8" value="' + (m && m.pages || 1) + '"></div>' +
+      '<div class="col-sm-3"><label class="form-label">Ürün yeri</label><input class="form-control" type="number" name="slots" min="1" max="12" value="' + (m && m.slots || 1) + '"></div>' +
+      '<div class="col-sm-3"><label class="form-label">Min °C</label><input class="form-control" type="number" name="temp_min" value="' + (m && m.temp_min != null ? m.temp_min : '') + '"></div>' +
+      '<div class="col-sm-3"><label class="form-label">Max °C</label><input class="form-control" type="number" name="temp_max" value="' + (m && m.temp_max != null ? m.temp_max : '') + '"></div>' +
+      '<div class="col-12 d-flex flex-wrap gap-3">' + [['has_led', 'LED'], ['has_buttons', 'Buton'], ['has_nfc', 'NFC'], ['partial_refresh', 'Kısmi yenileme']].map(function(f){
+        return '<label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="' + f[0] + '"' + (m && m[f[0]] ? ' checked' : '') + '><span class="form-check-label">' + f[1] + '</span></label>';
+      }).join('') + '</div>' +
       '</div>' + (used ? '<div class="form-hint mt-2"><i class="ti ti-lock me-1"></i>Bu model kullanımda olduğu için çözünürlük ve renk tipi değiştirilemez (panel yönü değiştirilebilir). Farklı panel için yeni model ekleyin.</div>' :
         '<div class="form-hint mt-2">Pasif modeller yeni tasarım ve cihaz eklerken listelenmez.</div>'),
     onOk: function(body){

@@ -285,3 +285,194 @@ sonucu görün, sonra **Uygula**. Sınırı aşan değişimler onaya düşer.
 7. StokKodu / SatisFiyati1 / SubeKodu sütunlu bir Excel'i "sadece fiyat" modunda aktarın; sıfır fiyatlı
    satır hatalı satırlarda görünmeli.
 8. Ürünü USD 10 yapın; Ayarlar → Döviz kurları → USD 34 → ürünün TL fiyatı 340 olmalı.
+
+---
+
+## 4. Etiket (ESL) yönetimi (Doküman §4)
+
+### 4.1 Etiketler listesi
+**Etiketler** menüsü. Üstteki **durum çipleri** sayılarla birlikte gelir; tıklayınca liste süzülür:
+
+| Durum | Anlamı |
+|---|---|
+| Güncel | Ürüne bağlı, son gönderim başarılı, bekleyen değişiklik yok |
+| Bekliyor | Ürün/fiyat değişti ya da kuyrukta iş var |
+| Güncelleniyor | Gateway şu an gönderiyor |
+| Hata | Son gönderim başarısız |
+| Çevrimdışı | Ayarlardaki süreden (varsayılan 24 saat) uzun haber yok |
+| Pil zayıf | Pil eşiğin altında (varsayılan %20) |
+| Eşleşmemiş | Ürün bağlı değil |
+| Kayıp | 7 günden uzun haber yok (ayarlanabilir) |
+| Hiç haberleşmedi | Yeni eklendi, henüz gönderim / telemetri yok |
+
+Sütunlar: seri no, isim / bağlı ürün / raf, model, gateway, firma / şube, durum, **pil ve bağlantı
+kalitesi**, son güncelleme. Ek süzgeç: pili %20 altı, kalitesi %40 altı, açık RMA, garantisi bitmiş,
+devre dışı.
+
+> Bağlantı kalitesi: nRF24 gerçek RSSI ölçmez. Gateway her pakette yaptığı yeniden deneme sayısını
+> okur ve %0–100 kaliteye çevirir (%80+ iyi, %50–79 orta, altı zayıf).
+
+**Toplu işlemler** (satır seçince sarı çubuk): Etiket Gönder, **Yeniden Gönder** (aynı görüntüyü zorla
+gönderir), **Komut** (LED, bul, sayfa, yenile, ping, aralık, uyut/uyandır, temizle, fabrika ayarı),
+Gateway / Şube Ata, Devre Dışı / Etkinleştir, **Eşleşmeyi Kaldır**, **Dolaşım Açık/Kapalı**, Sil.
+
+**Koliden Ekle:** koli barkodunu okutun → **Kontrol Et** kolideki seri numaralarını gösterir →
+gateway / şube seçip ekleyin. Koli kodları Seri No Havuzu'nda (`box_code`) tanımlıdır; garanti süresi
+havuzdaki değerden (varsayılan 24 ay) kurulum tarihinden itibaren hesaplanır.
+
+### 4.2 Etiket detayı
+Üstte **Pil** (yüzde, mV, pil tipi), **Bağlantı kalitesi**, **Son haberleşme** (ve haberleşme aralığı),
+**Firmware** (ve sıcaklık) kartları. Sol: etiket bilgileri, ekrandaki son görüntü, **Gören
+Gateway'ler** (kalite ve son görülme). Sağdaki sekmeler:
+
+- **Ürün / Sayfa:** ürün yerleri (ekran modelinde birden fazla yer varsa) ve sayfa şablonları.
+  Barkod veya ürün kodu yazıp **Bağla**. Ek ürünler şablonda `{{urun_adi_2}}`, `{{fiyat_2}}` gibi
+  "_N" sonekli alanlarla gösterilir. Sayfa 2–8 için şablon seçilir (ör. sayfa 2 içindekiler/alerjen);
+  her sayfa ayrı gönderilir.
+- **Komutlar:** gönderilen komutlar, durumları (Bekliyor / Gönderildi / Tamamlandı / Hata / Süresi
+  doldu), deneme sayısı; bekleyen komut iptal edilebilir.
+- **Eşleşmeler:** hangi tarihte hangi ürüne bağlıydı, kim bağladı / ayırdı.
+- **Olaylar:** buton basmaları, dolaşım (gateway değişimi), komut sonuçları, kayıp işaretleri.
+- **Geçmiş:** işlem kaydı (gönderimler, düzenlemeler).
+- **RMA:** garanti tarihleri, arıza kaydı açma (açıklama + fotoğraf) ve geçmiş kayıtlar.
+
+Üst düğmeler: **Komut** menüsü, Tasarım Gönder, **Yeniden Gönder**, Devre Dışı, Sil.
+
+**Eşleştirme sonrası test gönderimi:** bir etikete ürün bağlanınca etiket hemen kuyruğa alınır;
+yeni ürünü göstermesi için ayrıca "gönder" demeye gerek yoktur.
+
+**Dolaşım (roaming):** etiketin gateway'i 2 dakikadan uzun çevrimdışıysa ve etiketi aynı şubede son
+24 saatte gören çevrimiçi başka bir gateway varsa, etiket en iyi kaliteyle görene geçer (Olaylar'da
+"Gateway değişti"). Etiket bazında kapatılabilir. **Yük dengeleme:** bir gateway'in kuyruğu eşiği
+(varsayılan 200 iş) aşarsa bekleyen işler, etiketi %60+ kaliteyle gören ve kuyruğu yarısından az olan
+komşu gateway'e aktarılır.
+
+### 4.3 Etiket komutları
+
+| Komut | Ne yapar |
+|---|---|
+| LED yak | Renk, desen (sabit / yanıp sönen / hızlı / nabız), süre |
+| Etiketi bul | LED'i yakıp söndürür; raf başında bulmak için |
+| Sayfa değiştir | Sayfa 1–8; isteğe bağlı "x sn sonra geri dön" |
+| Ekranı yenile | Son görüntüyü yeniden çizer |
+| Durum sorgula (ping) | Pil, sıcaklık, firmware, sayfa ve kalite bilgisini günceller |
+| Haberleşme aralığı | Etiketin kaç saniyede bir uyanacağı |
+| Uyut / Uyandır | Uyku modu |
+| Ekranı temizle | Beyaza boyar; sonraki gönderim içeriği yeniden çizer |
+| Fabrika ayarı | Etiketi sıfırlar (etiket düzenleme yetkisi gerekir) |
+
+Komutlar gateway radyosunu güncellemelerle paylaşır ve onlardan önce gönderilir. Ulaşılamayan etikete
+3 kez denenir; varsayılan geçerlilik 1 saattir. Komutlar **gateway firmware 2.5.0** ve üstünü ister.
+
+### 4.4 Garanti ve arıza (RMA)
+**Arıza / RMA** menüsü (veya Etiketler → RMA). Kayıt, etiket detayındaki RMA sekmesinden açılır.
+**Yönet** ile durum (Açık / Tamirde / Kapandı / Reddedildi) ve not girilir. **Yeni etiket seri no**
+girilirse değişim yapılır: ürün eşleşmesi, ek ürünler, sayfalar, raf ve kroki konumu yeni etikete
+aktarılır, yeni etiket kuyruğa alınır, eski etiket devre dışı kalır ve RMA "Değiştirildi" olur.
+
+### 4.5 Ekran modeli donanım bilgileri
+Sistem Ayarları → Ekran Modelleri → Düzenle: pil tipi, dolu / boş pil gerilimi (pil yüzdesi bunlardan
+hesaplanır), çalışma sıcaklığı, **sayfa sayısı**, **ürün yeri sayısı**, LED / buton / NFC / kısmi
+yenileme. Sistem Ayarları → **Etiket İzleme**: çevrimdışı / kayıp eşikleri, pil uyarı eşiği, yük
+dengeleme eşiği.
+
+### Test adımları
+1. Sistem Ayarları → EPD29-BWR modelini düzenleyin: sayfa 2, ürün yeri 2, LED açık.
+2. Bu modelde bir etiket ekleyip bir ürüne bağlayın → Etiketler'de durum önce **Bekliyor**, gateway
+   gönderince **Güncel** olmalı (eşleştirme sonrası test gönderimi).
+3. Etiket detayı → Komut → LED yak (kırmızı, 30 sn) → "etiket onayladı" mesajı; Komutlar sekmesinde
+   **Tamamlandı**; üstteki pil / kalite / firmware kartları dolmalı (etiket yazılımı destekliyorsa).
+4. Ürün / Sayfa → Yer 2'ye ikinci ürünün barkodunu bağlayın, Sayfa 2'ye bir şablon seçin → etiket
+   "Bekliyor"a geçer; Ürünler'den "Değişenleri gönder" ile iki ayrı iş (sayfa 1 ve 2) kuyruğa girer.
+5. Yer 2'deki ürünün fiyatını değiştirin → etiket yine "Bekliyor" olmalı.
+6. Eşleşmeler sekmesinde eski ürün "ayrıldı" tarihiyle görünmeli.
+7. İki gateway'li bir şubede birini kapatın → 2–3 dakika içinde etiketler diğerine geçmeli (Olaylar:
+   "Gateway değişti"). Dolaşımı kapalı etiket geçmemeli.
+8. RMA sekmesi → Arıza kaydı aç → Arıza / RMA → Yönet → yeni seri no → eski etiket devre dışı, yeni
+   etiket aynı ürünle eklenmiş olmalı.
+9. Seri No Havuzu'na `box_code` = KOLI-1 olan seri numaraları ekleyin → Etiketler → Koliden Ekle.
+
+## 5. Gateway yönetimi (Doküman §5) ve firmware (§15)
+
+### 5.1 Gateway listesi
+Sütunlar: durum, firma / şube, **etiket sayısı ve kapasite doluluğu**, bekleyen iş sayısı, WiFi sinyali
+ve **nRF kanalı**, firmware / IP, çalışma süresi, son görülme. Üstte **Kanal Planı** ve (merkezde)
+**Firmware** düğmeleri.
+
+### 5.2 Gateway detayı
+- **Canlı Durum:** bağlantı, WiFi, nRF24, çalışma süresi, bellek, **CPU / bellek %**, **sıcaklık**,
+  kanal (bekleyen ayar varsa "bekliyor"), firmware, IP.
+- **Ağ ve Radyo:** nRF kanalı, kapasite, DHCP / **statik IP** (IP, maske, ağ geçidi, DNS), proxy, VLAN,
+  cihaz seri no. Gateway çevrimiçiyse ayar anında gönderilir, değilse bağlanınca uygulanır. Statik IP
+  değişince gateway yeniden başlar. Proxy ve VLAN kaydedilir ama ESP32 WiFi istemcisi desteklemez
+  (gateway logunda uyarı çıkar).
+- **Göstergeler:** doluluk (etiket / kapasite), kuyruk, 24 saat başarı oranı, ortalama ve p95 gönderim
+  süresi; saatlik gönderim grafiği; etiketlerin bağlantı kalitesi dağılımı, zayıf pilli etiket sayısı.
+- **Bağlı Etiketler** (durum, pil, kalite), **Log ve Teşhis**, bağlantı geçmişi, işlem kayıtları.
+
+**Logları Al:** gateway'in son 80 log satırını ister (firmware 2.5+). **Teşhis:** sunucu bağlantısı,
+nRF modülü, WiFi sinyali, kapasite ve gateway yanıt süresini kontrol eder; son haberleşen 5 etikete
+ping atıp kalitelerini gösterir. Sonuçlar saklanır.
+
+**Değiştir (değişim sihirbazı):** arızalı gateway yerine yeni gateway'i önce sahiplenin, sonra eski
+gateway'in sayfasında **Değiştir** → yeni gateway'i seçin. Ad, konum, şube, kanal / ağ ayarları,
+kroki konumu, tüm etiketler ve bekleyen işler yeni gateway'e geçer; eski gateway "(eski)" ekiyle
+devre dışı kalır.
+
+**Kanal Planı:** şube seçilir, öneri tablosu görünür, **Planı Uygula**. İlk gateway kanalını korur;
+diğerleri WiFi 1/6/11 kanallarının arasındaki boşluklara (25, 50) ve üstüne (74–83) dağıtılır.
+
+> **Uyarı:** Etiketler gateway ile aynı kanalı dinlemelidir. Mevcut STM32 alıcı sabit kanal 40
+> kullanır; alıcıya kanal taraması eklenene kadar kanal değiştirmeyin (docs/esl-komutlari.md §5).
+
+### 5.3 Firmware (OTA) — sadece merkez
+**Firmware (OTA)** menüsü:
+1. **Sürüm Yükle:** hedef (Gateway .bin / Etiket), sürüm (1.2.3), uyumlu modeller (etiket), dosya,
+   notlar. Sunucu SHA-256 özetini alır ve kendi **ECDSA P-256** anahtarıyla imzalar. Sürüm taslak olur.
+2. **Yayınla** → **Dağıt:** firma / şube kapsamı, **ilk aşama** (%5 pilot, %25, %50, %100), geri alma
+   sürümü. Önizleme kaç hedefin güncelleneceğini gösterir.
+3. Dağıtımlar tablosunda ilerleme (başarılı / sürüyor / hata / bekliyor). **İlerlet** ile %25 → %100,
+   **Duraklat / Devam**, **Hatalıları dene**, **Geri al** (güncellenen hedeflere önceki sürüm),
+   **İptal**. Hata oranı %20'yi geçerse (en az 3 hata) dağıtım kendiliğinden durur.
+4. Gateway dosyayı indirir, SHA-256 ve imzayı doğrular; doğrulanmazsa yazmaz. Başarı, gateway yeni
+   sürümle yeniden bağlanınca kesinleşir.
+
+**İmza Açık Anahtarı:** gateway firmware'ine gömülecek anahtar. Kopyalayıp `include/ota_pubkey.h`
+dosyasına yapıştırın ve firmware'i derleyin (bir kez). Sunucunun özel anahtarı
+`DATA_DIR/fw-sign.pem` dosyasındadır (ya da `FW_SIGN_KEY` ortam değişkeni) — **yedekleyin**;
+kaybolursa sahadaki gateway'ler yeni sürümleri kabul etmez.
+
+Üstteki kartlar sahadaki gateway ve etiket sürümlerinin dağılımını gösterir.
+
+### 5.4 Mağaza krokisi ve saha keşfi
+Şube sayfası → **Kroki** (veya etiket detayındaki "krokide" bağlantısı).
+- **Kroki Yükle:** mağaza planı görseli (PNG / JPEG / SVG, en fazla 4 MB). **Ölçek:** genişlik ve
+  derinlik (m).
+- Sağdaki **Yerleştirilmemiş** listesinden etiket ve gateway'leri krokiye sürükleyin; yerleşenleri
+  sürükleyerek taşıyın, listeye geri sürükleyince kaldırılır. **Konumları Kaydet**.
+- Noktaların rengi bağlantı kalitesidir (yeşil iyi, turuncu orta, kırmızı zayıf, gri bilinmiyor).
+  **Kapsama alanı** açıkken her gateway'in çevresine menzil halkası (varsayılan 20 m) çizilir.
+- **Saha Keşfi:** alan, gateway başına etkin alan (%40 örtüşme payıyla) ve etiket sayısına göre
+  önerilen gateway sayısı.
+
+### Test adımları
+1. Gateway detayı → Ağ ve Radyo → statik IP'yi `10.0.0.300` yapın → hata. Geçerli IP + kapasite →
+   "gateway'e gönderildi"; gateway logunda yeni ayar görünmeli.
+2. **Logları Al** → log satırları; **Teşhis** → kontrol listesi ve etiket ping'leri.
+3. Gateway'ler → Kanal Planı → şube seç → öneri tablosu.
+4. Yeni bir gateway sahiplenin; eski gateway → Değiştir → yenisini seçin → etiketler yeni gateway'de,
+   eski gateway devre dışı ve "Yerine geçen" alanı dolu olmalı.
+5. Firmware: `include/ota_pubkey.h`'ye açık anahtarı koyup 2.5.0'ı derleyin ve USB ile yükleyin;
+   sonra 2.5.1'i panele yükleyin → Yayınla → Dağıt %50 → bir gateway güncellenip yeniden bağlanmalı,
+   dağıtımda "Başarılı" görünmeli → İlerlet %100.
+6. Şube → Kroki → plan yükle, ölçek 40 × 25 m → etiketleri ve gateway'leri yerleştirin → kaydedin →
+   sayfayı yenileyince konumlar korunmalı; menzili değiştirince halkalar büyümeli.
+
+### Gateway firmware 2.5.0 notları
+- Yeni: etiket komutları (0xA5), bağlantı kalitesi ve etiket telemetrisi, kanal ve statik IP ayarı,
+  log halka tamponu, teşhis, imzalı OTA (gateway ve etikete aktarım), `late_result`.
+- Çok sayfalı etikette sayfa numarası resim başlığının `flags` baytında gider (bit 0–2 = sayfa − 1).
+- Bölüm tablosu `min_spiffs.csv` oldu (OTA için 2 × 1,9 MB uygulama alanı). 2.5.0 ilk kez **USB ile**
+  yüklenmeli (bölüm tablosu ve imza anahtarı); sonraki sürümler panelden OTA ile gider.
+- Etiket tarafı protokolü: [docs/esl-komutlari.md](esl-komutlari.md). STM32 yazılımı güncellenene
+  kadar komutlar "iletildi" olarak döner ama pil / sıcaklık bilgisi gelmez.

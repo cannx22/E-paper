@@ -76,13 +76,27 @@ function view(gw, user) {
     createdAt: gw.created_at,
     hasKey: !!gw.secret_hash,
     deviceCount: gw.device_count != null ? gw.device_count : null,
+    channel: gw.channel,
+    netConfig: gw.net_config || { mode: 'dhcp' },
+    capacity: gw.capacity,
+    cpuPct: gw.cpu_pct,
+    memPct: gw.mem_pct,
+    temperature: gw.temperature != null ? Number(gw.temperature) : null,
+    serialNo: gw.serial_no,
+    pos: gw.pos || null,
+    replacedBy: gw.replaced_by,
+    pendingConfig: !!gw.pending_config,
+    queued: gw.queued_count != null ? gw.queued_count : null,
+    loadPct: gw.capacity && gw.device_count != null ? Math.round((gw.device_count * 100) / gw.capacity) : null,
+    cmdReady: gw.fw_version ? hub.fwAtLeast(gw.fw_version, hub.CMD_MIN_FW) : null,
   };
   if (user.role === 'super_admin') v.claimCode = formatCode(gw.claim_code);
   return v;
 }
 
 const SELECT_GW = `SELECT g.*, d.name AS dealer_name, d.active AS dealer_active, b.name AS branch_name, t.name AS tenant_name, t.active AS tenant_active,
-                          (SELECT count(*)::int FROM devices dv WHERE dv.gateway_id = g.id) AS device_count
+                          (SELECT count(*)::int FROM devices dv WHERE dv.gateway_id = g.id) AS device_count,
+                          (SELECT count(*)::int FROM update_jobs j WHERE j.gateway_id = g.id AND j.status = 'queued') AS queued_count
                      FROM gateways g
                      LEFT JOIN dealers d ON d.id = g.dealer_id
                      LEFT JOIN tenants t ON t.id = g.tenant_id
@@ -402,6 +416,221 @@ api.delete('/gateways/:id', auth.requireApi('gateway.register'), async (req, res
   hub.disconnect(gw.id);
   await logGw(req.user, 'gateway.deleted', gw, { message: gw.name });
   res.json({ ok: true });
+});
+
+// ======================= Faz C: ag, kanal, kapasite, log, teshis =======================
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+function cleanNet(n) {
+  const mode = n && n.mode === 'static' ? 'static' : 'dhcp';
+  const out = { mode };
+  if (mode === 'static') {
+    for (const k of ['ip', 'mask', 'gateway', 'dns']) {
+      const v = String((n && n[k]) || '').trim();
+      if (!IPV4.test(v)) fail(400, `Statik IP için ${({ ip: 'IP adresi', mask: 'alt ağ maskesi', gateway: 'ağ geçidi', dns: 'DNS' })[k]} geçerli olmalı.`);
+      out[k] = v;
+    }
+  }
+  if (n && n.proxy) {
+    const p = String(n.proxy).trim();
+    if (!/^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(p)) fail(400, 'Proxy http://adres:port biçiminde olmalı.');
+    out.proxy = p;
+  }
+  if (n && n.vlan !== undefined && n.vlan !== '' && n.vlan !== null) {
+    const v = parseInt(n.vlan, 10);
+    if (!(v >= 1 && v <= 4094)) fail(400, 'VLAN 1-4094 arası olmalı.');
+    out.vlan = v;
+  }
+  return out;
+}
+
+function configPayload(gw) {
+  return { channel: gw.channel, net: gw.net_config || { mode: 'dhcp' } };
+}
+
+// Bekleyen ayar gateway baglaninca gonderilir.
+hub.events.on('online', (id) => {
+  setTimeout(async () => {
+    try {
+      const gw = await db.one('SELECT id, channel, net_config, pending_config, fw_version FROM gateways WHERE id = $1', [id]);
+      if (gw && gw.pending_config && hub.fwAtLeast(gw.fw_version, hub.CMD_MIN_FW) && hub.sendConfig(id, configPayload(gw))) {
+        await db.query('UPDATE gateways SET pending_config = FALSE WHERE id = $1', [id]);
+      }
+    } catch (err) {
+      console.error('bekleyen gateway ayari gonderilemedi:', err.message);
+    }
+  }, 500);
+});
+
+// { channel, net: {mode, ip, mask, gateway, dns, proxy, vlan}, capacity, serialNo }
+api.post('/gateways/:id/config', auth.requireApi('gateway.manage'), async (req, res) => {
+  const gw = await loadScoped(req);
+  const b = req.body || {};
+  const channel = b.channel !== undefined ? parseInt(b.channel, 10) : gw.channel;
+  if (!(channel >= 0 && channel <= 125)) fail(400, 'Kanal 0-125 arası olmalı.');
+  const net = b.net !== undefined ? cleanNet(b.net) : gw.net_config;
+  const capacity = b.capacity !== undefined ? parseInt(b.capacity, 10) : gw.capacity;
+  if (!(capacity >= 1 && capacity <= 100000)) fail(400, 'Kapasite 1-100000 arası olmalı.');
+  const serialNo = b.serialNo !== undefined ? (String(b.serialNo).trim().slice(0, 60) || null) : gw.serial_no;
+  const radioChanged = channel !== gw.channel || JSON.stringify(net) !== JSON.stringify(gw.net_config);
+  const row = await db.one('UPDATE gateways SET channel = $2, net_config = $3, capacity = $4, serial_no = $5, pending_config = pending_config OR $6 WHERE id = $1 RETURNING *',
+    [gw.id, channel, JSON.stringify(net), capacity, serialNo, radioChanged]);
+  let applied = false;
+  if (radioChanged && hub.isOnline(gw.id) && hub.fwAtLeast(gw.fw_version, hub.CMD_MIN_FW)) {
+    applied = hub.sendConfig(gw.id, configPayload(row));
+    if (applied) await db.query('UPDATE gateways SET pending_config = FALSE WHERE id = $1', [gw.id]);
+  }
+  await logGw(req.user, 'gateway.config', gw, { message: `Kanal ${channel}, ${net.mode === 'static' ? 'statik ' + net.ip : 'DHCP'}`, details: { before: configPayload(gw), after: { channel, net, capacity } } });
+  res.json({ ...(await freshView(row, req.user)), applied });
+});
+
+// Kanal plani: ayni subedeki gateway'lere birbirinden uzak kanallar dagitir.
+// nRF24 kanali N = 2400 + N MHz. WiFi 1/6/11 (22 MHz) 2401-2473 MHz'i kaplar;
+// aradaki bosluklar 2424-2425 ve 2449-2450 MHz, ustu 2474-2483 MHz (ETSI
+// siniri 2483.5). Ilk gateway mevcut kanalini korur (etiketler sabit kanalda
+// olabilir), digerleri bu listeden kullanilmayan kanallari alir.
+const CHANNEL_PLAN = [76, 80, 25, 50, 83, 74, 78, 82, 24, 49];
+api.post('/gateways-channel-plan', auth.requireApi('gateway.manage'), async (req, res) => {
+  const branchId = optionalId((req.body || {}).branchId, 'Şube');
+  if (!branchId) fail(400, 'Şube seçilmeli.');
+  const params = [branchId];
+  const gws = await db.many(`SELECT * FROM gateways g WHERE g.branch_id = $1 AND ${scopeSql(req.user, 'g', params)} ORDER BY g.id`, params);
+  if (!gws.length) fail(404, 'Bu şubede gateway yok.');
+  const plan = [];
+  const used = new Set([gws[0].channel]);
+  const free = CHANNEL_PLAN.filter((c) => !used.has(c));
+  for (let i = 0; i < gws.length; i++) {
+    const g = gws[i];
+    const channel = i === 0 ? g.channel : free[(i - 1) % free.length];
+    plan.push({ id: g.id, name: g.name, from: g.channel, channel });
+    if (req.body.apply) {
+      const changed = g.channel !== channel;
+      const row = await db.one('UPDATE gateways SET channel = $2, pending_config = pending_config OR $3 WHERE id = $1 RETURNING *', [g.id, channel, changed]);
+      if (changed && hub.isOnline(g.id) && hub.fwAtLeast(g.fw_version, hub.CMD_MIN_FW) && hub.sendConfig(g.id, configPayload(row))) {
+        await db.query('UPDATE gateways SET pending_config = FALSE WHERE id = $1', [g.id]);
+      }
+    }
+  }
+  if (req.body.apply) await audit.log(req.user, 'gateway.channel_plan', { entityType: 'branch', entityId: branchId, dealerId: gws[0].dealer_id, tenantId: gws[0].tenant_id, branchId, message: plan.map((p) => `${p.name}: ${p.channel}`).join(', ') });
+  res.json({ applied: !!req.body.apply, plan });
+});
+
+// Istatistik: kuyruk, 24 saat basari, ortalama sure, kalite dagilimi, kapasite.
+api.get('/gateways/:id/stats', auth.requireApi('gateway.view'), async (req, res) => {
+  const gw = await loadScoped(req);
+  const [jobs, q, dur, cmds, hourly] = await Promise.all([
+    db.one(`SELECT count(*) FILTER (WHERE status = 'success')::int AS success,
+                   count(*) FILTER (WHERE status IN ('failed', 'unreachable'))::int AS failed,
+                   count(*)::int AS total
+              FROM update_jobs WHERE gateway_id = $1 AND finished_at > now() - interval '24 hours'`, [gw.id]),
+    db.one(`SELECT count(*) FILTER (WHERE status = 'queued')::int AS queued, count(*) FILTER (WHERE status IN ('sending', 'received'))::int AS sending
+              FROM update_jobs WHERE gateway_id = $1 AND status IN ('queued', 'sending', 'received')`, [gw.id]),
+    db.one(`SELECT avg(EXTRACT(EPOCH FROM (finished_at - started_at)))::numeric(10,1) AS avg_s,
+                   percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (finished_at - started_at)))::numeric(10,1) AS p95_s
+              FROM update_jobs WHERE gateway_id = $1 AND status = 'success' AND finished_at > now() - interval '24 hours'`, [gw.id]),
+    db.one(`SELECT count(*) FILTER (WHERE status = 'acked')::int AS acked, count(*) FILTER (WHERE status = 'failed')::int AS failed, count(*) FILTER (WHERE status = 'queued')::int AS queued
+              FROM device_commands WHERE gateway_id = $1 AND created_at > now() - interval '24 hours'`, [gw.id]),
+    db.many(`SELECT date_trunc('hour', finished_at) AS h, count(*) FILTER (WHERE status = 'success')::int AS ok, count(*) FILTER (WHERE status <> 'success')::int AS fail
+               FROM update_jobs WHERE gateway_id = $1 AND finished_at > now() - interval '24 hours' AND status IN ('success', 'failed', 'unreachable')
+              GROUP BY 1 ORDER BY 1`, [gw.id]),
+  ]);
+  const quality = await db.many(
+    `SELECT CASE WHEN link_quality IS NULL THEN 'unknown' WHEN link_quality >= 80 THEN 'good' WHEN link_quality >= 50 THEN 'fair' ELSE 'poor' END AS k, count(*)::int AS n
+       FROM devices WHERE gateway_id = $1 GROUP BY 1`, [gw.id]);
+  const battery = await db.one(`SELECT count(*) FILTER (WHERE battery_pct < 20)::int AS low, avg(battery_pct)::int AS avg FROM devices WHERE gateway_id = $1`, [gw.id]);
+  const seen = await db.one(`SELECT count(*)::int AS n FROM device_sightings WHERE gateway_id = $1 AND seen_at > now() - interval '24 hours'`, [gw.id]);
+  res.json({
+    deviceCount: gw.device_count, capacity: gw.capacity, loadPct: gw.capacity ? Math.round(gw.device_count * 100 / gw.capacity) : null,
+    queue: q, last24h: { ...jobs, successRate: jobs.total ? Math.round(jobs.success * 1000 / jobs.total) / 10 : null, avgS: dur.avg_s != null ? Number(dur.avg_s) : null, p95S: dur.p95_s != null ? Number(dur.p95_s) : null },
+    commands24h: cmds, hourly: hourly.map((h) => ({ hour: h.h, ok: h.ok, fail: h.fail })),
+    quality: Object.fromEntries(quality.map((x) => [x.k, x.n])), battery, seenDevices24h: seen.n,
+    cpuPct: gw.cpu_pct, memPct: gw.mem_pct, temperature: gw.temperature != null ? Number(gw.temperature) : null,
+    connection: hub.connectionInfo(gw.id),
+  });
+});
+
+api.get('/gateways/:id/logs', auth.requireApi('gateway.manage'), async (req, res) => {
+  const gw = await loadScoped(req);
+  const rows = await db.many('SELECT id, level, line, created_at FROM gateway_logs WHERE gateway_id = $1 ORDER BY id DESC LIMIT 1000', [gw.id]);
+  res.json(rows.reverse().map((r) => ({ id: Number(r.id), level: r.level, line: r.line, at: r.created_at })));
+});
+
+// Gateway'den son log satirlarini iste (firmware 2.5+ halka tampon).
+api.post('/gateways/:id/logs/fetch', auth.requireApi('gateway.manage'), async (req, res) => {
+  const gw = await loadScoped(req);
+  if (!hub.isOnline(gw.id)) fail(503, 'Gateway çevrimdışı.');
+  if (!hub.fwAtLeast(gw.fw_version, hub.CMD_MIN_FW)) fail(400, `Uzaktan log için firmware ${hub.CMD_MIN_FW} veya üstü gerekli.`);
+  const lines = await hub.requestLogs(gw.id, Math.min(parseInt(req.body.lines, 10) || 200, 500));
+  if (lines === null) fail(504, 'Gateway zamanında cevap vermedi.');
+  await logGw(req.user, 'gateway.logs', gw, { message: `${lines.length} satır alındı` });
+  res.json({ ok: true, lines: lines.length });
+});
+
+// Teshis: sunucu baglanti suresi, nRF durumu, secilen etiketlere ping.
+api.post('/gateways/:id/diag', auth.requireApi('gateway.manage'), async (req, res) => {
+  const gw = await loadScoped(req);
+  const result = { at: new Date().toISOString(), online: hub.isOnline(gw.id), fw: gw.fw_version, nrf: gw.nrf_ok, wifiRssi: gw.wifi_rssi, checks: [] };
+  const add = (name, ok, detail) => result.checks.push({ name, ok, detail });
+  add('Sunucu bağlantısı', result.online, result.online ? 'WebSocket bağlı' : 'Gateway çevrimdışı');
+  add('nRF24 modülü', gw.nrf_ok === true, gw.nrf_ok ? 'Hazır' : 'Yanıt vermiyor');
+  add('WiFi sinyali', gw.wifi_rssi != null && gw.wifi_rssi > -80, gw.wifi_rssi != null ? `${gw.wifi_rssi} dBm` : 'Bilinmiyor');
+  add('Kapasite', gw.device_count <= gw.capacity, `${gw.device_count}/${gw.capacity} etiket`);
+  if (result.online && hub.fwAtLeast(gw.fw_version, hub.CMD_MIN_FW)) {
+    const serials = Array.isArray(req.body.serials) && req.body.serials.length
+      ? req.body.serials.map(String).filter((s) => /^\d{8}$/.test(s)).slice(0, 10)
+      : (await db.many('SELECT id FROM devices WHERE gateway_id = $1 AND state = \'active\' ORDER BY last_seen_at DESC NULLS LAST LIMIT 5', [gw.id])).map((r) => r.id);
+    const t0 = Date.now();
+    const r = await hub.requestDiag(gw.id, serials);
+    if (r === null) add('Gateway teşhis yanıtı', false, 'Zaman aşımı');
+    else {
+      add('Gateway teşhis yanıtı', true, `${Date.now() - t0} ms`);
+      result.gateway = r;
+      for (const p of Array.isArray(r.pings) ? r.pings : []) add(`Etiket ${p.serial}`, !!p.ok, p.ok ? `Kalite %${p.quality != null ? p.quality : '?'}` : (p.message || 'Yanıt yok'));
+    }
+  } else if (result.online) {
+    add('Etiket erişim testi', false, `Firmware ${hub.CMD_MIN_FW} veya üstü gerekli`);
+  }
+  await db.query('INSERT INTO gateway_diagnostics (gateway_id, result, username) VALUES ($1, $2, $3)', [gw.id, JSON.stringify(result), req.user.username]);
+  await logGw(req.user, 'gateway.diag', gw, { success: result.checks.every((c) => c.ok), message: result.checks.filter((c) => !c.ok).map((c) => c.name).join(', ') || 'Tümü başarılı' });
+  res.json(result);
+});
+
+api.get('/gateways/:id/diag', auth.requireApi('gateway.view'), async (req, res) => {
+  const gw = await loadScoped(req);
+  res.json(await db.many('SELECT id, result, username, created_at FROM gateway_diagnostics WHERE gateway_id = $1 ORDER BY id DESC LIMIT 20', [gw.id]));
+});
+
+// Degisim sihirbazi: arizali gateway'in adi, konumu, subesi, kanal/ag ayari
+// ve tum etiketleri yeni gateway'e aktarilir; eski gateway devre disi kalir.
+api.post('/gateways/:id/replace', auth.requireApi('gateway.assign'), async (req, res) => {
+  const gw = await loadScoped(req);
+  const target = await loadGateway(req.body.newGatewayId);
+  if (!target || !inScope(req.user, target)) fail(400, 'Yeni gateway bulunamadı. Önce sahiplenin (QR) veya kaydedin.');
+  if (target.id === gw.id) fail(400, 'Yeni gateway eskisiyle aynı olamaz.');
+  if (target.dealer_id !== gw.dealer_id) fail(400, 'Yeni gateway aynı bayiye ait olmalı.');
+  if (target.tenant_id && target.tenant_id !== gw.tenant_id) fail(400, 'Yeni gateway başka bir firmaya atanmış.');
+  const moved = await db.tx(async (c) => {
+    await c.query(
+      `UPDATE gateways n SET tenant_id = o.tenant_id, branch_id = o.branch_id, location = o.location, notes = COALESCE(n.notes, o.notes),
+              channel = o.channel, net_config = o.net_config, capacity = o.capacity, pos = o.pos, pending_config = TRUE,
+              name = CASE WHEN $3 THEN o.name ELSE n.name END,
+              state = CASE WHEN n.state IN ('registered', 'pending') THEN 'awaiting' ELSE n.state END
+         FROM gateways o WHERE n.id = $1 AND o.id = $2`, [target.id, gw.id, req.body.keepName !== false]);
+    if (req.body.keepName !== false) await c.query(`UPDATE gateways SET name = name || ' (eski)' WHERE id = $1`, [gw.id]);
+    const r = await c.query('UPDATE devices SET gateway_id = $2 WHERE gateway_id = $1 RETURNING id', [gw.id, target.id]);
+    await c.query(`UPDATE update_jobs SET gateway_id = $2 WHERE gateway_id = $1 AND status = 'queued'`, [gw.id, target.id]);
+    await c.query(`UPDATE device_commands SET gateway_id = $2 WHERE gateway_id = $1 AND status = 'queued'`, [gw.id, target.id]);
+    await c.query(`UPDATE gateways SET state = 'disabled', replaced_by = $2, pos = NULL WHERE id = $1`, [gw.id, target.id]);
+    return r.rowCount;
+  });
+  hub.disconnect(gw.id);
+  if (hub.isOnline(target.id)) {
+    const row = await db.one('SELECT * FROM gateways WHERE id = $1', [target.id]);
+    if (hub.fwAtLeast(row.fw_version, hub.CMD_MIN_FW) && hub.sendConfig(target.id, configPayload(row))) await db.query('UPDATE gateways SET pending_config = FALSE WHERE id = $1', [target.id]);
+    await hub.notifyStatus(target.id);
+  }
+  await logGw(req.user, 'gateway.replaced', gw, { message: `${gw.name} → ${target.name} (${moved} etiket)`, details: { newGatewayId: target.id, devices: moved } });
+  require('../queue').kick();
+  res.json({ ok: true, moved, newGateway: await freshView(target, req.user) });
 });
 
 module.exports = { api, loadGateway };

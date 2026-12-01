@@ -12,6 +12,10 @@ const DEFAULTS = {
   notify_channels: {},        // { email: {host, port, secure, user, pass(sifreli), from}, sms: {...}, ... }
   feature_flags: {},          // { ozellik: true | [tenantId, ...] }
   announcement: null,         // { text, level, until }
+  device_offline_hours: 24,   // bu sureden uzun haber alinamayan etiket "cevrimdisi"
+  device_lost_days: 7,        // bu sureden uzun haber alinamayan etiket "kayip"
+  battery_low_pct: 20,        // pil uyari esigi (%)
+  lb_queue_threshold: 200,    // yuk dengeleme: gateway kuyrugu bu sayiyi asinca komsu gateway kullanilir
 };
 
 let cache = null;

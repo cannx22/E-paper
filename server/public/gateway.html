@@ -19,7 +19,9 @@
     </div>
     <div class="col-auto ms-auto"><div class="btn-list">
       <button class="btn" id="restartBtn" data-can="gateway.manage" hidden><i class="ti ti-refresh me-1"></i>Yeniden Başlat</button>
-      <button class="btn" id="moveBtn" data-can="gateway.assign"><i class="ti ti-arrows-transfer-down me-1"></i>Cihazları Taşı</button>
+      <button class="btn" id="diagBtn" data-can="gateway.manage"><i class="ti ti-stethoscope me-1"></i>Teşhis</button>
+      <button class="btn" id="replaceBtn" data-can="gateway.assign"><i class="ti ti-replace me-1"></i>Değiştir</button>
+      <button class="btn" id="moveBtn" data-can="gateway.assign"><i class="ti ti-arrows-transfer-down me-1"></i>Etiketleri Taşı</button>
       <a class="btn" id="labelBtn" target="_blank" data-can="gateway.register" hidden><i class="ti ti-qrcode me-1"></i>QR Etiketi</a>
     </div></div>
   </div></div></div>
@@ -40,21 +42,56 @@
             <dl class="row mb-0" id="info"></dl>
           </div>
         </div>
-        <div class="card">
+        <div class="card mb-3">
           <div class="card-header"><h3 class="card-title">Canlı Durum</h3></div>
           <div class="card-body"><dl class="row mb-0" id="telemetry"></dl></div>
         </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-settings me-2 text-secondary"></i>Ağ ve Radyo</h3></div>
+          <div class="card-body">
+            <form id="cfgForm">
+              <div class="row g-2">
+                <div class="col-6"><label class="form-label">nRF kanalı</label><input class="form-control" type="number" name="channel" min="0" max="125"></div>
+                <div class="col-6"><label class="form-label">Kapasite (etiket)</label><input class="form-control" type="number" name="capacity" min="1"></div>
+                <div class="col-12"><label class="form-label">IP adresi</label><select class="form-select" name="mode"><option value="dhcp">Otomatik (DHCP)</option><option value="static">Statik IP</option></select></div>
+                <div class="col-6 st-ip"><input class="form-control mono" name="ip" placeholder="IP 192.168.1.50"></div>
+                <div class="col-6 st-ip"><input class="form-control mono" name="mask" placeholder="Maske 255.255.255.0"></div>
+                <div class="col-6 st-ip"><input class="form-control mono" name="gateway" placeholder="Ağ geçidi"></div>
+                <div class="col-6 st-ip"><input class="form-control mono" name="dns" placeholder="DNS 8.8.8.8"></div>
+                <div class="col-8"><label class="form-label">Proxy</label><input class="form-control mono" name="proxy" placeholder="http://proxy:3128"></div>
+                <div class="col-4"><label class="form-label">VLAN</label><input class="form-control" type="number" name="vlan" min="1" max="4094"></div>
+                <div class="col-12"><label class="form-label">Cihaz seri no</label><input class="form-control mono" name="serialNo" maxlength="60"></div>
+              </div>
+              <div class="form-hint my-2" id="cfgHint">Kanal / ağ değişikliği gateway'e anında gönderilir; çevrimdışıysa bağlanınca uygulanır. <b>Dikkat:</b> etiketler aynı kanalı dinlemelidir; kanal taraması olmayan etiketler (mevcut STM32 alıcı: sabit kanal 40) kanal değişince bu gateway'den ulaşılamaz olur.</div>
+              <button class="btn btn-primary w-100" type="submit" data-can="gateway.manage">Ayarları Kaydet</button>
+            </form>
+          </div>
+        </div>
       </div>
       <div class="col-lg-8">
+        <div class="row row-cards mb-3" id="kpis"></div>
         <div class="card mb-3">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-tags me-2 text-secondary"></i>Bağlı Cihazlar <span class="badge bg-secondary-lt ms-2" id="devCount">0</span></h3>
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-chart-bar me-2 text-secondary"></i>Son 24 Saat</h3></div>
+          <div class="card-body"><div class="row g-3">
+            <div class="col-md-7"><div class="small text-secondary mb-1">Saatlik gönderim (yeşil başarılı, kırmızı hatalı)</div><div id="hourly" class="d-flex align-items-end gap-1" style="height:80px"></div></div>
+            <div class="col-md-5"><div class="small text-secondary mb-1">Etiket bağlantı kalitesi dağılımı</div><div id="qualityBar"></div></div>
+          </div></div>
+        </div>
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-tags me-2 text-secondary"></i>Bağlı Etiketler <span class="badge bg-secondary-lt ms-2" id="devCount">0</span></h3>
             <div class="card-actions"><a class="btn btn-sm" id="allDevicesLink">Cihazlar sayfasında aç</a></div></div>
           <div class="table-responsive" style="max-height:360px">
             <table class="table table-vcenter card-table table-sm">
-              <thead><tr><th>Seri No</th><th>İsim</th><th>Durum</th><th>Son güncelleme</th></tr></thead>
+              <thead><tr><th>Seri No</th><th>İsim</th><th>Durum</th><th>Pil / Sinyal</th><th>Son güncelleme</th></tr></thead>
               <tbody id="devBody"></tbody>
             </table>
           </div>
+        </div>
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title"><i class="ti ti-terminal-2 me-2 text-secondary"></i>Log ve Teşhis</h3>
+            <div class="card-actions btn-list"><button class="btn btn-sm" id="fetchLogsBtn" data-can="gateway.manage"><i class="ti ti-download me-1"></i>Logları Al</button></div></div>
+          <div class="card-body p-0"><pre class="m-0 p-3 small" id="logs" style="max-height:260px;overflow:auto;white-space:pre-wrap">Loglar gateway'den istenince burada görünür.</pre></div>
+          <div class="list-group list-group-flush" id="diagList"></div>
         </div>
         <div class="row row-cards">
           <div class="col-md-6">
@@ -76,6 +113,7 @@
 </div></div>
 <script src="/vendor/tabler/js/tabler.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/esl.js"></script>
 <script>
 var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
 var gwId = decodeURIComponent(location.pathname.split('/')[2] || '');
@@ -98,9 +136,18 @@ function load(){
       dt('WiFi', g.wifiSsid ? e(g.wifiSsid) + (g.wifiRssi != null ? ' · ' + g.wifiRssi + ' dBm' : '') : '-') +
       dt('nRF24', g.nrf === null ? '-' : g.nrf ? '<span class="text-success">Hazır</span>' : '<span class="text-danger">Hazır değil</span>') +
       dt('Çalışma süresi', g.online ? App.formatDuration(g.uptime) : '-') + dt('Boş bellek', g.freeHeap ? Math.round(g.freeHeap / 1024) + ' KB' : '-') +
-      dt('Firmware', '<span class="mono">' + e(g.fw || '-') + '</span>') + dt('IP', '<span class="mono">' + e(g.ip || '-') + '</span>') +
+      dt('CPU / Bellek', (g.cpuPct != null ? '%' + g.cpuPct : '-') + ' / ' + (g.memPct != null ? '%' + g.memPct : '-')) +
+      dt('Sıcaklık', g.temperature != null ? g.temperature + ' °C' : '-') +
+      dt('Kanal', g.channel + (g.pendingConfig ? ' <span class="badge bg-yellow-lt" title="Gateway bağlanınca uygulanacak">bekliyor</span>' : '')) +
+      dt('Firmware', '<span class="mono">' + e(g.fw || '-') + '</span>' + (g.cmdReady === false ? '<div class="small text-warning">Komut, log, OTA için 2.5.0+ gerekli</div>' : '')) + dt('IP', '<span class="mono">' + e(g.ip || '-') + '</span>') +
+      (g.replacedBy ? dt('Yerine geçen', '<a class="mono" href="/gateways/' + e(g.replacedBy) + '">' + e(g.replacedBy) + '</a>') : '') +
       (g.lastError ? dt('Hata', '<span class="text-danger">' + e(g.lastError) + '</span>') : '') +
       dt('Son mesaj', App.formatRelative(g.lastMessage));
+    if (!cfgDirty) {
+      var n = g.netConfig || {};
+      App.fillForm($('cfgForm'), {channel: g.channel, capacity: g.capacity, mode: n.mode || 'dhcp', ip: n.ip, mask: n.mask, gateway: n.gateway, dns: n.dns, proxy: n.proxy, vlan: n.vlan, serialNo: g.serialNo});
+      toggleIp();
+    }
     $('restartBtn').hidden = !(g.online && currentUser.can['gateway.manage']);
     $('labelBtn').hidden = !(g.state === 'registered' && currentUser.can['gateway.register']);
     $('labelBtn').href = '/gateways/' + encodeURIComponent(g.id) + '/label';
@@ -117,9 +164,9 @@ function loadDevices(){
     $('devCount').textContent = r.total;
     $('devBody').innerHTML = r.devices.length ? r.devices.map(function(d){
       return '<tr><td><a class="mono" href="/devices/' + e(d.serial) + '">' + e(d.serial) + '</a></td><td>' + e(d.name || '') + '</td>' +
-        '<td>' + (d.state === 'active' ? '<span class="badge bg-green-lt">Aktif</span>' : '<span class="badge bg-secondary-lt">Devre Dışı</span>') + '</td>' +
+        '<td>' + ESL.statusBadge(d.status) + '</td><td>' + ESL.battery(d.batteryPct) + ' <span class="small">' + ESL.quality(d.linkQuality) + '</span></td>' +
         '<td>' + (d.lastUpdateAt ? '<span class="' + (d.lastUpdateOk ? 'text-success' : 'text-danger') + '">' + (d.lastUpdateOk ? 'Başarılı' : 'Hata') + '</span> · ' + App.formatRelative(d.lastUpdateAt) : '-') + '</td></tr>';
-    }).join('') : App.emptyRow(4, 'Bu gateway\'e bağlı cihaz yok', 'ti-tags');
+    }).join('') : App.emptyRow(5, 'Bu gateway\'e bağlı etiket yok', 'ti-tags');
   });
 }
 function loadAudit(){
@@ -130,6 +177,94 @@ function loadAudit(){
     }).join('') : '<div class="list-group-item text-secondary">Kayıt yok.</div>';
   });
 }
+var cfgDirty = false;
+function toggleIp(){ var st = $('cfgForm').mode.value === 'static'; document.querySelectorAll('.st-ip').forEach(function(el){ el.hidden = !st; }); }
+$('cfgForm').addEventListener('input', function(){ cfgDirty = true; toggleIp(); });
+$('cfgForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var f = App.formData(ev.target);
+  var body = {channel: f.channel, capacity: f.capacity, serialNo: f.serialNo, net: {mode: f.mode, ip: f.ip, mask: f.mask, gateway: f.gateway, dns: f.dns, proxy: f.proxy, vlan: f.vlan}};
+  App.apiRequest('POST', '/api/gateways/' + encodeURIComponent(gwId) + '/config', body).then(function(r){
+    cfgDirty = false;
+    App.toast(r.applied ? 'Ayarlar gateway\'e gönderildi.' : r.pendingConfig ? 'Kaydedildi; gateway bağlanınca uygulanacak.' : 'Kaydedildi.');
+    load(); loadAudit();
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+});
+function kpi(icon, label, value, sub, color){
+  return '<div class="col-6 col-md-3"><div class="card card-sm"><div class="card-body d-flex align-items-center gap-3"><span class="avatar bg-' + (color || 'primary') + '-lt"><i class="ti ' + icon + '"></i></span>' +
+    '<div><div class="small text-secondary">' + label + '</div><div class="fw-bold">' + value + '</div>' + (sub ? '<div class="small text-secondary">' + sub + '</div>' : '') + '</div></div></div></div>';
+}
+function loadStats(){
+  App.apiRequest('GET', '/api/gateways/' + encodeURIComponent(gwId) + '/stats').then(function(s){
+    var l = s.last24h;
+    $('kpis').innerHTML =
+      kpi('ti-gauge', 'Doluluk', s.deviceCount + ' / ' + s.capacity, s.loadPct != null ? '%' + s.loadPct : '', s.loadPct > 90 ? 'red' : s.loadPct > 70 ? 'yellow' : 'green') +
+      kpi('ti-list-numbers', 'Kuyruk', s.queue.queued + ' bekleyen', s.queue.sending ? s.queue.sending + ' gönderiliyor' : (s.commands24h.queued ? s.commands24h.queued + ' komut bekliyor' : ''), s.queue.queued > 200 ? 'yellow' : 'primary') +
+      kpi('ti-circle-check', '24 saat başarı', l.successRate != null ? '%' + l.successRate : '-', l.success + ' başarılı · ' + l.failed + ' hatalı', l.successRate != null && l.successRate < 90 ? 'red' : 'green') +
+      kpi('ti-clock', 'Ortalama süre', l.avgS != null ? l.avgS + ' sn' : '-', l.p95S != null ? 'p95 ' + l.p95S + ' sn' : '', 'azure');
+    // Son 24 saat, saat basina bir cubuk (bos saatler dahil)
+    var byHour = {};
+    s.hourly.forEach(function(h){ byHour[new Date(h.hour).getTime()] = h; });
+    var now = new Date(); now.setMinutes(0, 0, 0);
+    var buckets = [];
+    for (var i = 23; i >= 0; i--) { var t = now.getTime() - i * 3600000; buckets.push({t: new Date(t), h: byHour[t] || {ok: 0, fail: 0}}); }
+    var max = Math.max.apply(null, [1].concat(buckets.map(function(b){ return b.h.ok + b.h.fail; })));
+    $('hourly').innerHTML = s.hourly.length ? buckets.map(function(b){
+      return '<div title="' + b.t.getHours() + ':00 · ' + b.h.ok + ' başarılı, ' + b.h.fail + ' hatalı" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;background:var(--tblr-bg-surface-secondary);border-radius:2px;overflow:hidden">' +
+        '<div class="bg-red" style="height:' + (b.h.fail * 100 / max) + '%"></div><div class="bg-green" style="height:' + (b.h.ok * 100 / max) + '%"></div></div>';
+    }).join('') : '<span class="text-secondary small">Son 24 saatte gönderim yok.</span>';
+    var q = s.quality, tot = (q.good || 0) + (q.fair || 0) + (q.poor || 0) + (q.unknown || 0);
+    var seg = function(n, cls, label){ return n ? '<div class="progress-bar ' + cls + '" style="width:' + (n * 100 / tot) + '%" title="' + label + ': ' + n + '"></div>' : ''; };
+    $('qualityBar').innerHTML = tot ? '<div class="progress progress-separated mb-2" style="height:14px">' + seg(q.good, 'bg-green', 'İyi (%80+)') + seg(q.fair, 'bg-yellow', 'Orta (%50-79)') + seg(q.poor, 'bg-red', 'Zayıf (<%50)') + seg(q.unknown, 'bg-secondary', 'Bilinmiyor') + '</div>' +
+      '<div class="small"><span class="text-green">● İyi ' + (q.good || 0) + '</span> · <span class="text-yellow">● Orta ' + (q.fair || 0) + '</span> · <span class="text-red">● Zayıf ' + (q.poor || 0) + '</span> · <span class="text-secondary">● ? ' + (q.unknown || 0) + '</span></div>' +
+      '<div class="small text-secondary mt-1">Pili zayıf: ' + (s.battery.low || 0) + ' · ortalama pil: ' + (s.battery.avg != null ? '%' + s.battery.avg : '-') + ' · 24 saatte gören: ' + s.seenDevices24h + '</div>' : '<span class="text-secondary small">Etiket yok.</span>';
+  }).catch(function(){});
+}
+function loadLogs(){
+  if (!currentUser.can['gateway.manage']) return;
+  App.apiRequest('GET', '/api/gateways/' + encodeURIComponent(gwId) + '/logs').then(function(list){
+    if (list.length) $('logs').textContent = list.map(function(l){ return App.formatDate(l.at).slice(11) + '  ' + l.line; }).join('\n');
+  }).catch(function(){});
+  App.apiRequest('GET', '/api/gateways/' + encodeURIComponent(gwId) + '/diag').then(function(list){
+    $('diagList').innerHTML = list.slice(0, 3).map(function(d){ return diagHtml(d.result, d.username, d.created_at); }).join('');
+  }).catch(function(){});
+}
+function diagHtml(r, user, at){
+  return '<div class="list-group-item"><div class="d-flex justify-content-between mb-1"><strong>Teşhis</strong><span class="small text-secondary">' + App.formatRelative(at || r.at) + (user ? ' · ' + e(user) : '') + '</span></div>' +
+    r.checks.map(function(c){ return '<div class="small"><i class="ti ' + (c.ok ? 'ti-circle-check text-success' : 'ti-circle-x text-danger') + ' me-1"></i>' + e(c.name) + ' <span class="text-secondary">' + e(c.detail || '') + '</span></div>'; }).join('') + '</div>';
+}
+$('fetchLogsBtn').addEventListener('click', function(){
+  var b = this; App.setBusy(b, true);
+  App.apiRequest('POST', '/api/gateways/' + encodeURIComponent(gwId) + '/logs/fetch', {lines: 300}).then(function(r){ App.toast(r.lines + ' log satırı alındı.'); loadLogs(); })
+    .catch(function(err){ App.toast(err.message, 'danger'); }).then(function(){ App.setBusy(b, false); });
+});
+$('diagBtn').addEventListener('click', function(){
+  var b = this; App.setBusy(b, true);
+  App.apiRequest('POST', '/api/gateways/' + encodeURIComponent(gwId) + '/diag', {}).then(function(r){
+    App.dialog({title: 'Teşhis sonucu', html: diagHtml(r, currentUser.username, r.at).replace('list-group-item', ''), okText: 'Kapat', noCancel: true});
+    loadLogs(); loadAudit();
+  }).catch(function(err){ App.toast(err.message, 'danger'); }).then(function(){ App.setBusy(b, false); });
+});
+$('replaceBtn').addEventListener('click', function(){
+  if (!gw) return;
+  App.apiRequest('GET', '/api/gateways').then(function(list){
+    var cands = list.filter(function(x){ return x.id !== gw.id && x.dealerId === gw.dealerId && (!x.tenantId || x.tenantId === gw.tenantId) && x.state !== 'disabled'; });
+    if (!cands.length){ App.toast('Önce yeni gateway\'i sahiplenin (Gateway\'ler → Sahiplen) ya da kaydedin.', 'warning'); return; }
+    App.dialog({
+      title: 'Gateway değişim sihirbazı', okText: 'Değiştir', danger: true, size: 'modal-lg',
+      html: '<ol class="mb-3"><li>Yeni gateway\'i takın ve WiFi kurulumunu yapın (sahiplenilmiş olmalı).</li>' +
+        '<li>Aşağıdan yeni gateway\'i seçin.</li><li>Ad, konum, şube, kanal / ağ ayarları ve <b>' + (gw.deviceCount || 0) + ' etiket</b> yeni gateway\'e aktarılır; bekleyen işler oradan gönderilir.</li>' +
+        '<li>Eski gateway devre dışı kalır ("eski" ekiyle).</li></ol>' +
+        '<label class="form-label">Yeni gateway</label><select class="form-select mb-2" name="target">' + cands.map(function(x){ return '<option value="' + e(x.id) + '">' + (x.online ? '● ' : '○ ') + e(x.name) + ' (' + e(x.id) + ')' + (x.deviceCount ? ' · ' + x.deviceCount + ' etiket' : '') + '</option>'; }).join('') + '</select>' +
+        '<label class="form-check"><input class="form-check-input" type="checkbox" name="keepName" checked><span class="form-check-label">Eski gateway\'in adını yeni gateway\'e ver</span></label>',
+      onOk: function(body){
+        return App.apiRequest('POST', '/api/gateways/' + encodeURIComponent(gwId) + '/replace', {newGatewayId: body.querySelector('[name=target]').value, keepName: body.querySelector('[name=keepName]').checked})
+          .then(function(r){ App.toast(r.moved + ' etiket yeni gateway\'e aktarıldı.'); location.href = '/gateways/' + encodeURIComponent(r.newGateway.id); return true; })
+          .catch(function(err){ App.toast(err.message, 'danger'); return false; });
+      }
+    });
+  });
+});
 $('infoForm').addEventListener('input', function(){ formDirty = true; });
 $('infoForm').addEventListener('submit', function(ev){
   ev.preventDefault();
@@ -160,8 +295,10 @@ $('moveBtn').addEventListener('click', function(){
 });
 App.meReady.then(function(me){
   if (!me.can['gateway.manage']) Array.prototype.forEach.call($('infoForm').elements, function(el){ el.disabled = true; });
-  load(); loadDevices(); loadAudit();
+  if (!me.can['gateway.manage']) Array.prototype.forEach.call($('cfgForm').elements, function(el){ el.disabled = true; });
+  load(); loadDevices(); loadAudit(); loadStats(); loadLogs();
 });
+setInterval(function(){ if (!document.hidden) loadStats(); }, 15000);
 setInterval(load, 10000);
 </script>
 </body>

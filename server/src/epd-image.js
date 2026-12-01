@@ -9,7 +9,7 @@
 //   0  version     (1)
 //   1  format      1 = BW 1 bit, 2 = iki duzlem (BW + kirmizi/sari), 3 = BWRY 2 bit
 //   2  compression 0 = yok, 1 = RLE
-//   3  flags       (0, ileride kullanilacak)
+//   3  flags       (bit 0-2: sayfa - 1, cok sayfali etiket; labelsync yazar)
 //   4  width       panelin fiziksel genisligi (uint16)
 //   6  height      panelin fiziksel yuksekligi (uint16)
 //   8  rawLength   acilmis veri uzunlugu (uint32)

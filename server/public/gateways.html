@@ -15,6 +15,8 @@
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
     <div class="col"><div class="page-pretitle">ESP32 gateway'ler ve bağlantı durumları</div><h2 class="page-title"><i class="ti ti-router me-2"></i>Gateway'ler</h2></div>
     <div class="col-auto ms-auto"><div class="btn-list">
+      <a class="btn" href="/firmware" data-can="firmware.manage"><i class="ti ti-cloud-upload me-1"></i>Firmware</a>
+      <button class="btn" id="channelPlanBtn" data-can="gateway.manage"><i class="ti ti-antenna me-1"></i>Kanal Planı</button>
       <button class="btn" id="openRegisterBtn" data-can="gateway.register"><i class="ti ti-plus me-1"></i>MAC ile Kaydet</button>
       <button class="btn btn-primary" id="openClaimBtn" hidden><i class="ti ti-qrcode me-1"></i>Gateway Ekle</button>
     </div></div>
@@ -32,7 +34,7 @@
       </div>
       <div class="table-responsive">
         <table class="table table-vcenter card-table table-hover">
-          <thead><tr><th>Gateway</th><th>Durum</th><th>Bayi / Şube</th><th>Cihaz</th><th>WiFi</th><th>FW / IP</th><th>Çalışma</th><th>Son görülme</th><th class="w-1"></th></tr></thead>
+          <thead><tr><th>Gateway</th><th>Durum</th><th>Bayi / Şube</th><th>Etiket / Yük</th><th>WiFi / Kanal</th><th>FW / IP</th><th>Çalışma</th><th>Son görülme</th><th class="w-1"></th></tr></thead>
           <tbody id="gwBody"><tr><td colspan="9" class="text-secondary">Yükleniyor...</td></tr></tbody>
         </table>
       </div>
@@ -106,6 +108,32 @@ function menu(g){
   if (c['gateway.register']){ it('reset-key', 'ti-key', 'Anahtarı Sıfırla'); it('delete', 'ti-trash', 'Sil', 'text-danger'); }
   return '<div class="dropdown"><button class="btn btn-sm btn-icon" data-bs-toggle="dropdown" data-bs-boundary="viewport"><i class="ti ti-dots-vertical"></i></button><div class="dropdown-menu dropdown-menu-end">' + items.join('') + '</div></div>';
 }
+document.getElementById('channelPlanBtn').addEventListener('click', function(){
+  App.apiRequest('GET', '/api/branches').then(function(branches){
+    App.dialog({
+      title: 'Kanal planı', okText: 'Planı Uygula', size: 'modal-lg',
+      html: '<p class="text-secondary">Aynı şubedeki gateway\'ler birbirini bozmasın diye nRF24 kanalları birbirinden uzak dağıtılır: ilk gateway kanalını korur, diğerleri WiFi 1/6/11 kanallarının arasındaki boşluklara (25, 50) ve üstüne (74-83) yerleşir.</p><div class="alert alert-warning small">Etiketler gateway ile aynı kanalı dinlemelidir. Kanal taraması olmayan etiketler (mevcut STM32 alıcı sabit kanal 40 kullanır) kanal değişince ulaşılamaz olur; planı etiket yazılımı kanal taramayı destekliyorsa uygulayın.</div>' +
+        '<label class="form-label">Şube</label><select class="form-select mb-3" name="branchId">' + branches.map(function(b){ return '<option value="' + b.id + '">' + App.escapeHtml((b.tenant_name ? b.tenant_name + ' / ' : '') + b.name) + '</option>'; }).join('') + '</select>' +
+        '<div id="planPreview" class="small text-secondary">Önizleme için şube seçin.</div>',
+      onOk: function(body){
+        return App.apiRequest('POST', '/api/gateways-channel-plan', {branchId: body.querySelector('[name=branchId]').value, apply: true})
+          .then(function(r){ App.toast(r.plan.length + ' gateway\'in kanalı ayarlandı.'); refresh(); return true; })
+          .catch(function(err){ App.toast(err.message, 'danger'); return false; });
+      }
+    });
+    setTimeout(function(){
+      var all = document.querySelectorAll('body > .modal'), dlg = all[all.length - 1];
+      var sel = dlg.querySelector('[name=branchId]');
+      var preview = function(){
+        App.apiRequest('POST', '/api/gateways-channel-plan', {branchId: sel.value}).then(function(r){
+          dlg.querySelector('#planPreview').innerHTML = '<table class="table table-sm"><thead><tr><th>Gateway</th><th>Şu an</th><th>Önerilen</th></tr></thead><tbody>' +
+            r.plan.map(function(p){ return '<tr><td>' + App.escapeHtml(p.name) + '</td><td>' + p.from + '</td><td><b>' + p.channel + '</b></td></tr>'; }).join('') + '</tbody></table>';
+        }).catch(function(err){ dlg.querySelector('#planPreview').innerHTML = '<span class="text-danger">' + App.escapeHtml(err.message) + '</span>'; });
+      };
+      if (sel) { sel.onchange = preview; preview(); }
+    }, 50);
+  });
+});
 function render(){
   var status = $('fStatus').value, dealer = $('fDealer').value, q = $('fSearch').value.trim().toLocaleLowerCase('tr');
   var list = gateways.filter(function(g){
@@ -124,8 +152,9 @@ function render(){
       '<td><a href="/gateways/' + id + '" class="fw-bold text-reset">' + e(g.name) + '</a><div class="small text-secondary"><span class="mono">' + id + '</span>' + (g.location ? ' · ' + e(g.location) : '') + (g.hasKey ? '' : ' · anahtar yok') + '</div>' + code + '</td>' +
       '<td>' + App.statusBadge(g.status, g.statusLabel) + err + '</td>' +
       '<td>' + owner + '</td>' +
-      '<td><a href="/devices?gatewayId=' + id + '">' + (g.deviceCount || 0) + '</a></td>' +
-      '<td>' + rssi(g) + '</td>' +
+      '<td><a href="/devices?gatewayId=' + id + '">' + (g.deviceCount || 0) + '</a>' + (g.loadPct != null ? '<div class="progress progress-sm mt-1" style="width:70px" title="Kapasite ' + g.capacity + ' · %' + g.loadPct + '"><div class="progress-bar ' + (g.loadPct > 90 ? 'bg-red' : g.loadPct > 70 ? 'bg-yellow' : 'bg-green') + '" style="width:' + Math.min(100, g.loadPct) + '%"></div></div>' : '') +
+        (g.queued ? '<div class="small text-secondary">' + g.queued + ' bekleyen</div>' : '') + '</td>' +
+      '<td>' + rssi(g) + '<div class="small text-secondary">kanal ' + e(g.channel) + (g.pendingConfig ? ' <i class="ti ti-clock" title="ayar bekliyor"></i>' : '') + '</div></td>' +
       '<td class="small"><span class="mono">' + e(g.fw || '-') + '</span><div class="text-secondary">' + e(g.ip || '') + '</div></td>' +
       '<td>' + (g.online ? App.formatDuration(g.uptime) : '-') + '</td>' +
       '<td>' + (g.online ? '<span class="text-success">şu an</span>' : '<span title="' + e(App.formatDate(g.lastSeen)) + '">' + App.formatRelative(g.lastSeen) + '</span>') + '</td>' +

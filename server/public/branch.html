@@ -23,6 +23,7 @@
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
     <div class="col"><div class="page-pretitle" id="pre">Şube</div><h2 class="page-title" id="title">...</h2></div>
     <div class="col-auto ms-auto"><div class="btn-list">
+      <a class="btn" id="planBtn"><i class="ti ti-map-2 me-1"></i>Kroki</a>
       <a class="btn" id="devBtn"><i class="ti ti-tags me-1"></i>Etiketler</a>
       <button class="btn btn-primary" id="editBtn" data-can="branch.edit"><i class="ti ti-pencil me-1"></i>Düzenle</button>
     </div></div>
@@ -62,6 +63,7 @@ function render(){
   $('title').innerHTML = '<i class="ti ti-building me-2"></i>' + e(b.name) + (b.code ? ' <span class="badge bg-secondary-lt mono">' + e(b.code) + '</span>' : '') + ' ' + App.activeBadge(b.active);
   $('pre').innerHTML = '<a href="/tenants/' + b.tenant_id + '">' + e(b.tenant_name) + '</a>' + (b.region_name ? ' · ' + e(b.region_name) : '');
   $('devBtn').href = '/devices?branchId=' + b.id;
+  $('planBtn').href = '/branches/' + b.id + '/floorplan';
   var map = b.lat && b.lng ? '<a target="_blank" href="https://www.openstreetmap.org/?mlat=' + b.lat + '&mlon=' + b.lng + '#map=17/' + b.lat + '/' + b.lng + '"><i class="ti ti-map me-1"></i>' + b.lat + ', ' + b.lng + '</a>' : '';
   $('info').innerHTML = row('Şube müdürü', b.manager_name) + row('Çalışma saatleri', b.opening_hours) + row('ERP şube / depo kodu · fiyat listesi', [b.erp_code, b.price_list_code].filter(Boolean).join(' · ')) +
     row('İletişim', [b.contact_name, b.phone, b.email].filter(Boolean).join(' · ')) + row('Adres', [b.address, b.district, b.city].filter(Boolean).join(', ')) +

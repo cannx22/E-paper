@@ -112,7 +112,7 @@ Sunucunun gateway'e gönderdiği veri budur. Sayılar little endian'dır.
 | 0 | 1 | version | `1` |
 | 1 | 1 | format | `1` BW, `2` iki düzlem, `3` BWRY |
 | 2 | 1 | compression | `0` sıkıştırma yok, `1` RLE |
-| 3 | 1 | flags | `0` (ileride kullanılacak) |
+| 3 | 1 | flags | bit 0–2: sayfa − 1 (çok sayfalı / butonlu etiket; `0` = sayfa 1). Diğer bitler `0`. |
 | 4 | 2 | width | panel genişliği (5.83" için 648) |
 | 6 | 2 | height | panel yüksekliği (480) |
 | 8 | 4 | rawLength | açılmış veri uzunluğu (77.760) |

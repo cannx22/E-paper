@@ -34,7 +34,10 @@
 
 // 2.3.0: resim modu (send_image). Sunucu bu surumun altindaki gateway'lere
 // tasarim gondermez.
-#define FW_VERSION "2.3.0"
+// 2.5.0: etiket komutlari (LED, sayfa, ping...), baglanti kalitesi ve etiket
+// telemetrisi, kanal / statik IP ayari, uzaktan log ve teshis, imzali OTA
+// (gateway + etikete aktarim), late_result.
+#define FW_VERSION "2.5.0"
 
 // nRF24L01+ SPI pin baglantilari.
 // SCK/MISO/MOSI artik ESP32'nin varsayilan VSPI IO_MUX pinlerinde (18/19/23) -

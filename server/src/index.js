@@ -80,6 +80,8 @@ app.get('/healthz', async (req, res) => {
 const page = (name) => (req, res) => res.sendFile(path.join(PUBLIC_DIR, name));
 const session = require('./routes/session');
 app.use(session.pages);
+// Firmware indirme (gateway, oturumsuz belirtecle)
+app.use(require('./routes/firmware').pages);
 // Etiket gonderme yetkisi olmayan roller (merkez destek) ana sayfada ozete yonlenir.
 app.get('/', auth.requirePage(), (req, res, next) => {
   if (!can(req.user, 'label.send')) return res.redirect('/dashboard');
@@ -111,6 +113,9 @@ app.get('/branches', auth.requirePage('branch.view'), page('branches.html'));
 app.get('/users', auth.requirePage('user.view'), page('users.html'));
 app.get('/inventory', auth.requirePage('inventory.manage'), page('inventory.html'));
 app.get('/settings', auth.requirePage('settings.manage'), page('settings.html'));
+app.get('/firmware', auth.requirePage('firmware.manage'), page('firmware.html'));
+app.get('/rma', auth.requirePage('device.view'), page('rma.html'));
+app.get('/branches/:id/floorplan', auth.requirePage('device.view'), page('floorplan.html'));
 
 // ---- API ----
 app.use('/api', session.api);
@@ -118,6 +123,7 @@ app.use('/api', require('./routes/org').api);
 app.use('/api', require('./routes/users').api);
 app.use('/api', require('./routes/access').api);
 app.use('/api', require('./routes/gateways').api);
+app.use('/api', require('./routes/esl').api);
 app.use('/api', require('./routes/devices').api);
 app.use('/api', require('./routes/labels').api);
 app.use('/api', require('./routes/updates').api);
@@ -125,6 +131,7 @@ app.use('/api', require('./routes/designs').api);
 app.use('/api', require('./routes/products').api);
 app.use('/api', require('./routes/reports').api);
 app.use('/api', require('./routes/admin').api);
+app.use('/api', require('./routes/firmware').api);
 app.use('/api', (req, res) => res.status(404).type('text').send('HATA: Bulunamadi.'));
 
 // HttpError -> kendi durum kodu ve metni; digerleri 500 (ayrinti loglara).
@@ -147,6 +154,7 @@ async function start() {
   await queue.start();
   notify.start();
   require('./fx').start();
+  require('./firmware').start();
   // Denetim kaydi saklama suresi: gunde bir kez eski kayitlari sil.
   setInterval(async () => {
     try { await audit.purge(await settings.get('audit_retention_days')); } catch (e) { console.error('[audit]', e.message); }

@@ -5,6 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 const { startServer } = require('./harness');
+const { fakeGateway } = require('./fakegw');
+const ONLY = process.argv[3] || '';
 
 const OUT = process.argv[2] || path.join(require('os').tmpdir(), 'epaper-shots');
 const EDGE = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -60,15 +62,91 @@ async function seed(h) {
   const pm = h.client();
   await pm.login('fiyat@test.local', 'Fiyat12345');
   await pm.post('/api/products/' + prods[2].id, { price: '289,90' }); // %50 -> onaya duser
-  return { dealer: d, tenant: t, branch: b, products: prods };
+  return { dealer: d, tenant: t, branch: b, products: prods, firma, region: r };
+}
+
+// Faz C: gateway'ler (sahte, cevrimici), etiketler, telemetri, komut, RMA, firmware, kroki
+async function seedC(h, ids) {
+  const a = h.admin, firma = ids.firma;
+  const ok = async (p) => { const r = await p; if (r.status >= 300) throw new Error(JSON.stringify(r.data)); return r.data; };
+  const models = await ok(a.get('/api/screen-models'));
+  const m = models.find((x) => x.code === 'EPD29-BWR');
+  await ok(a.post('/api/screen-models/' + m.id, { pages: 2, slots: 2, has_led: true, has_buttons: true, battery_type: 'CR2450 x2', battery_mv_full: 3000, battery_mv_empty: 2300 }));
+  const gws = [['A1B2C3000001', 'Kasa Arkası'], ['A1B2C3000002', 'Depo Girişi'], ['A1B2C3000003', 'Yedek Gateway']];
+  for (const [id, name] of gws) await ok(a.post('/api/gateways', { id, name }));
+  const fakes = [];
+  for (const [id] of gws.slice(0, 2)) {
+    const g = await fakeGateway(h.base, id);
+    g.onCmd = (msg) => ({ ok: true, info: { quality: 70 + (Number(msg.serial.slice(-1)) % 3) * 12, batteryMv: 2800, temp: 23, fw: '1.4.2', page: 1 } });
+    g.onImage = (msg) => (msg.serial === '40000007' ? { ok: false, message: 'HATA: MAX_RT (etiket cevap vermedi)' } : { ok: true });
+    g.onLogRequest = () => ['[0012] WiFi bağlandı (Magaza-5G, -58 dBm)', '[0013] Sunucuya bağlanıldı', '[0450] nRF: 40000001 gönderim tamam (ARC 1)', '[0466] nRF: 40000007 MAX_RT', '[0470] Telemetri gönderildi'];
+    fakes.push(g);
+  }
+  for (const [id] of gws) await ok(a.post(`/api/gateways/${id}/assign`, { dealerId: ids.dealer.id, tenantId: ids.tenant.id, branchId: ids.branch.id }));
+  await ok(firma.post('/api/gateways/' + gws[0][0] + '/config', { capacity: 1000, serialNo: 'GW-2026-0001' }));
+  const zones = await ok(firma.get('/api/zones?branchId=' + ids.branch.id));
+  const raf = (Array.isArray(zones) ? zones : zones.zones || []).filter((z) => z.type === 'raf');
+  const serials = [];
+  for (let i = 1; i <= 9; i++) {
+    const serial = '4000000' + i;
+    serials.push(serial);
+    await ok(firma.post('/api/devices', { serial, name: 'Raf etiketi ' + i, modelId: m.id, gatewayId: gws[i % 2][0], branchId: ids.branch.id, zoneId: raf[i % raf.length] ? raf[i % raf.length].id : undefined }));
+  }
+  for (let i = 0; i < 7; i++) await ok(firma.post(`/api/devices/${serials[i]}/product`, { productId: ids.products[i % ids.products.length].id }));
+  await ok(firma.post(`/api/devices/${serials[0]}/slots`, { slots: [{ slot: 2, productId: ids.products[1].id }] }));
+  const designs = await ok(firma.get('/api/designs?modelId=' + m.id));
+  const dl = Array.isArray(designs) ? designs : designs.designs;
+  if (dl.length) await ok(firma.post(`/api/devices/${serials[0]}/pages`, { pages: [{ page: 2, templateId: dl[0].id }] }));
+  await new Promise((r) => setTimeout(r, 2500));
+  const tel = [[95, 2950], [82, 2900], [64, 2700], [45, 2450], [30, 2350], [88, 2980], [72, 2600], [null, null], [90, 2900]];
+  serials.forEach((s, i) => { if (tel[i][0] != null) fakes[(i + 1) % 2].send({ type: 'device_telemetry', serial: s, quality: tel[i][0], batteryMv: tel[i][1], temp: 22 + i % 4, fw: i === 3 ? '1.3.0' : '1.4.2' }); });
+  fakes[1].send({ type: 'device_telemetry', serial: serials[0], quality: 61 });
+  fakes[0].send({ type: 'button', serial: serials[0], button: 1, event: 'press' });
+  fakes[0].send({ type: 'telemetry', uptime: 86400 * 3, rssi: -58, ssid: 'Magaza-5G', heap: 145000, nrf: true, cpu: 23, mem: 41, temp: 38.5 });
+  fakes[1].send({ type: 'telemetry', uptime: 7200, rssi: -71, ssid: 'Magaza-5G', heap: 151000, nrf: true, cpu: 12, mem: 38, temp: 35 });
+  await ok(firma.post(`/api/devices/${serials[0]}/commands`, { type: 'led', args: { color: 'green', pattern: 'blink', seconds: 30 } }));
+  await ok(firma.post(`/api/devices/${serials[0]}/commands`, { type: 'page', args: { page: 2, seconds: 60 } }));
+  await ok(firma.post(`/api/devices/${serials[0]}/commands`, { type: 'ping' }));
+  await ok(firma.post(`/api/gateways/${gws[0][0]}/logs/fetch`, {}));
+  await ok(firma.post(`/api/gateways/${gws[0][0]}/diag`, {}));
+  await ok(firma.post(`/api/devices/${serials[4]}/rma`, { reason: 'Ekranın sağ alt köşesi çatlak, görüntü bozuk' }));
+  await ok(firma.post(`/api/devices/${serials[2]}/rma`, { reason: 'Pil çabuk bitiyor' }));
+  // Koli
+  // Kroki: basit bir plan gorseli
+  const { createCanvas } = require('@napi-rs/canvas');
+  const cv = createCanvas(1200, 750); const c = cv.getContext('2d');
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, 1200, 750); c.strokeStyle = '#444'; c.lineWidth = 6; c.strokeRect(10, 10, 1180, 730);
+  c.lineWidth = 2; c.fillStyle = '#e9ecef';
+  for (let i = 0; i < 5; i++) { c.fillRect(150 + i * 190, 120, 60, 420); c.strokeRect(150 + i * 190, 120, 60, 420); }
+  c.fillRect(950, 600, 220, 120); c.fillStyle = '#333'; c.font = '28px sans-serif'; c.fillText('Kasa', 1020, 670);
+  c.fillText('Manav', 140, 100); c.fillText('Kuru Gıda', 520, 100); c.fillText('Giriş', 40, 720);
+  await ok(firma.post(`/api/branches/${ids.branch.id}/floorplan`, { image: 'data:image/png;base64,' + cv.toBuffer('image/png').toString('base64'), widthM: 40, heightM: 25 }));
+  await ok(firma.post(`/api/branches/${ids.branch.id}/positions`, {
+    devices: serials.slice(0, 7).map((s, i) => ({ serial: s, x: 0.16 + (i % 5) * 0.16, y: 0.25 + Math.floor(i / 5) * 0.35 })),
+    gateways: [{ id: gws[0][0], x: 0.85, y: 0.82 }, { id: gws[1][0], x: 0.2, y: 0.15 }],
+  }));
+  // Firmware
+  const bin = Buffer.alloc(200 * 1024, 0x5a); bin[0] = 0xe9;
+  const r1 = await ok(a.post('/api/firmware', { target: 'gateway', version: '2.5.0', notes: 'Etiket komutları, log, teşhis, OTA', file: bin.toString('base64') }));
+  bin[1] = 1;
+  const r2 = await ok(a.post('/api/firmware', { target: 'gateway', version: '2.5.1', notes: 'Kanal planı düzeltmesi', file: bin.toString('base64') }));
+  await ok(a.post('/api/firmware', { target: 'esl', version: '1.5.0', notes: 'Pil ölçümü iyileştirildi', modelCodes: ['EPD29-BWR'], file: Buffer.alloc(64 * 1024, 3).toString('base64') }));
+  await ok(a.post(`/api/firmware/${r1.id}/status`, { status: 'published' }));
+  await ok(a.post(`/api/firmware/${r2.id}/status`, { status: 'published' }));
+  await ok(a.post('/api/firmware/rollouts', { releaseId: r2.id, scope: { tenantId: ids.tenant.id }, stagePct: 50 }));
+  await new Promise((r) => setTimeout(r, 1500));
+  return { serials, gateways: gws.map((g) => g[0]), fakes, modelId: m.id };
 }
 
 (async () => {
   const h = await startServer();
   const ids = await seed(h);
+  const C = await seedC(h, ids);
   const browser = await puppeteer.launch({ executablePath: EDGE, headless: 'new', args: ['--no-sandbox'] });
   const problems = [];
   async function shoot(user, pass, pages, opts = {}) {
+    pages = pages.filter((x) => x[0].startsWith(ONLY));
+    if (!pages.length) return;
     const ctx = await browser.createBrowserContext();
     const page = await ctx.newPage();
     await page.setViewport({ width: opts.width || 1400, height: opts.height || 900 });
@@ -143,6 +221,38 @@ async function seed(h) {
     await p.evaluate(() => fetch('/api/impersonation/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenantId: Number(location.pathname.split('/')[2]) }) }));
     await p.goto(p.url().replace(/\/tenants.*/, '/dashboard'), { waitUntil: 'networkidle0' });
   }]]);
+  // Faz C: etiket ve gateway yonetimi
+  const firstDropdown = (sel) => async (p) => { await wait(700); await p.click(sel); await wait(300); };
+  await shoot('firma@test.local', 'Firma12345', [
+    ['c01-devices', '/devices', async () => { await wait(800); }],
+    ['c02-devices-bulk-cmd', '/devices', async (p) => {
+      await wait(800); await p.click('#checkAll'); await wait(200);
+      await p.evaluate(() => { document.querySelector('#bulkCmdMenu [data-cmd=led]').click(); }); await wait(700);
+    }],
+    ['c03-device', '/devices/' + C.serials[0], async () => { await wait(1000); }],
+    ['c04-device-cmd', '/devices/' + C.serials[0], async (p) => { await wait(800); await p.click('a[href="#t-cmd"]'); await wait(300); }],
+    ['c05-device-assign', '/devices/' + C.serials[0], async (p) => { await wait(800); await p.click('a[href="#t-assign"]'); await wait(300); }],
+    ['c06-device-events', '/devices/' + C.serials[0], async (p) => { await wait(800); await p.click('a[href="#t-events"]'); await wait(300); }],
+    ['c07-device-rma', '/devices/' + C.serials[4], async (p) => { await wait(800); await p.click('a[href="#t-rma"]'); await wait(300); }],
+    ['c08-device-ledmenu', '/devices/' + C.serials[1], async (p) => { await wait(800); await p.evaluate(() => document.querySelector('#cmdMenu [data-cmd=led]').click()); await wait(700); }],
+    ['c09-gateways', '/gateways', async () => { await wait(800); }],
+    ['c10-gateway', '/gateways/' + C.gateways[0], async () => { await wait(1500); }],
+    ['c11-gateway-diag', '/gateways/' + C.gateways[0], async (p) => { await wait(800); await p.click('#diagBtn'); await wait(1500); }],
+    ['c12-gateway-replace', '/gateways/' + C.gateways[1], async (p) => { await wait(800); await p.click('#replaceBtn'); await wait(900); }],
+    ['c13-channel-plan', '/gateways', async (p) => { await wait(600); await p.click('#channelPlanBtn'); await wait(1200); }],
+    ['c14-floorplan', '/branches/' + ids.branch.id + '/floorplan', async () => { await wait(1200); }],
+    ['c15-rma', '/rma', async () => { await wait(800); }],
+    ['c16-box', '/devices', async (p) => { await wait(600); await p.click('#openBoxBtn'); await wait(800); }],
+  ], { allow4xx: false });
+  await shoot('admin@test.local', 'Admin12345', [
+    ['c20-firmware', '/firmware', async () => { await wait(1000); }],
+    ['c21-firmware-upload', '/firmware', async (p) => { await wait(600); await p.click('#uploadBtn'); await wait(700); }],
+    ['c22-firmware-rollout', '/firmware', async (p) => { await wait(800); await p.evaluate(() => document.querySelector('[data-ro]').click()); await wait(1200); }],
+    ['c23-settings', '/settings', async () => { await wait(800); }],
+    ['c24-model-edit', '/settings', async (p) => { await wait(800); await p.evaluate(() => { const b = Array.from(document.querySelectorAll('#modelBody [data-edit]')); b[b.length > 8 ? 8 : 0].click(); }); await wait(800); }],
+  ], { allow4xx: false, full: false });
+  await shoot('firma@test.local', 'Firma12345', [['c30-mobile-device', '/devices/' + C.serials[0], async () => { await wait(1000); }]], { width: 390, height: 844 });
+  for (const g of C.fakes) await g.close();
   // Mobil gorunum
   await shoot('firma@test.local', 'Firma12345', [['a70-mobile-branch', '/branches/' + ids.branch.id]], { width: 390, height: 844 });
   await browser.close();

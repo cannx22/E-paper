@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arıza / RMA</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle"><a href="/devices" class="text-reset"><i class="ti ti-arrow-left me-1"></i>Etiketler</a></div><h2 class="page-title"><i class="ti ti-tool me-2"></i>Arıza ve RMA Kayıtları</h2></div>
+    <div class="col-auto ms-auto"><select class="form-select" id="fStatus">
+      <option value="">Tüm kayıtlar</option><option value="open">Açık</option><option value="in_repair">Tamirde</option><option value="replaced">Değiştirildi</option><option value="closed">Kapandı</option><option value="rejected">Reddedildi</option>
+    </select></div>
+  </div></div></div>
+  <div class="page-body"><div class="container-xl">
+    <div class="card">
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>#</th><th>Etiket</th><th>Firma</th><th>Arıza</th><th>Garanti</th><th>Durum</th><th>Yeni etiket</th><th>Açılış</th><th class="w-1"></th></tr></thead>
+        <tbody id="body"><tr><td colspan="9" class="text-secondary">Yükleniyor...</td></tr></tbody></table></div>
+      <div class="card-footer small text-secondary">Arızalı etiket için kayıt, etiket detayındaki "Garanti / RMA" sekmesinden açılır. Değişimde yeni etiketin seri numarası girilir: ürün eşleşmesi, ek ürünler, sayfalar, raf ve kroki konumu yeni etikete aktarılır, eski etiket devre dışı kalır.</div>
+    </div>
+  </div></div>
+</div></div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
+var rows = [];
+var COLOR = {open: 'orange', in_repair: 'blue', replaced: 'green', closed: 'secondary', rejected: 'red'};
+function load(){
+  App.apiRequest('GET', '/api/rma' + ($('fStatus').value ? '?status=' + $('fStatus').value : '')).then(function(list){
+    rows = list;
+    $('body').innerHTML = list.length ? list.map(function(r){
+      return '<tr><td>' + r.id + '</td><td><a class="mono" href="/devices/' + e(r.serial) + '">' + e(r.serial) + '</a></td><td>' + e(r.tenantName || r.dealerName || '-') + '</td>' +
+        '<td>' + e(r.reason) + (r.photo ? ' <a href="' + r.photo + '" target="_blank" title="Fotoğraf"><i class="ti ti-photo"></i></a>' : '') + (r.notes ? '<div class="small text-secondary">' + e(r.notes) + '</div>' : '') + '</td>' +
+        '<td>' + (r.inWarranty === null ? '-' : r.inWarranty ? '<span class="badge bg-green-lt">Kapsamda</span>' : '<span class="badge bg-red-lt">Dışında</span>') + '</td>' +
+        '<td><span class="badge bg-' + COLOR[r.status] + '-lt">' + e(r.statusLabel) + '</span></td>' +
+        '<td class="mono">' + (r.replacementSerial ? '<a href="/devices/' + e(r.replacementSerial) + '">' + e(r.replacementSerial) + '</a>' : '-') + '</td>' +
+        '<td class="small">' + App.formatRelative(r.openedAt) + '<div class="text-secondary">' + e(r.openedBy || '') + '</div></td>' +
+        '<td>' + (r.status === 'open' || r.status === 'in_repair' ? '<button class="btn btn-sm" data-id="' + r.id + '">Yönet</button>' : '') + '</td></tr>';
+    }).join('') : App.emptyRow(9, 'RMA kaydı yok', 'ti-tool');
+    var want = App.qs('id');
+    if (want && !manageOpened) { manageOpened = true; var r = rows.filter(function(x){ return String(x.id) === want; })[0]; if (r) manage(r); }
+  }).catch(function(err){ App.toast(err.message, 'danger'); });
+}
+var manageOpened = false;
+function manage(r){
+  App.dialog({ title: 'RMA #' + r.id + ' — ' + r.serial, okText: 'Kaydet', size: 'modal-lg',
+    html: '<p><b>Arıza:</b> ' + e(r.reason) + '</p>' +
+      '<div class="row g-2"><div class="col-md-6"><label class="form-label">Durum</label><select class="form-select" name="status">' +
+        [['open', 'Açık'], ['in_repair', 'Tamirde'], ['closed', 'Kapandı (onarıldı)'], ['rejected', 'Reddedildi']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === r.status ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="col-md-6"><label class="form-label">Yeni etiket seri no (değişim)</label><input class="form-control mono" name="replacementSerial" maxlength="8" placeholder="8 hane"><div class="form-hint">Girilirse durum "Değiştirildi" olur ve eşleşmeler aktarılır.</div></div>' +
+      '<div class="col-12"><label class="form-label">Not</label><textarea class="form-control" name="notes" rows="2">' + e(r.notes || '') + '</textarea></div></div>',
+    onOk: function(body){
+      var v = function(n){ return body.querySelector('[name=' + n + ']').value; };
+      var payload = {status: v('status'), notes: v('notes')};
+      if (v('replacementSerial').trim()) payload.replacementSerial = v('replacementSerial').trim();
+      return App.apiRequest('POST', '/api/rma/' + r.id, payload).then(function(x){ App.toast('RMA #' + r.id + ': ' + x.statusLabel); load(); return true; })
+        .catch(function(err){ App.toast(err.message, 'danger'); return false; });
+    }
+  });
+}
+$('body').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-id]');
+  if (b) manage(rows.filter(function(x){ return String(x.id) === b.dataset.id; })[0]);
+});
+$('fStatus').addEventListener('change', load);
+App.meReady.then(load);
+</script>
+</body>
+</html>

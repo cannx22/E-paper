@@ -90,6 +90,7 @@ a { text-underline-offset: 2px; }
 }
 .navbar-vertical .nav-link-icon { color: inherit; opacity: .9; }
 .navbar-vertical .nav-link-icon .ti { font-size: 1.15rem; }
+.navbar-vertical .scope-chip { flex-shrink: 0; }
 .navbar-vertical .scope-chip {
   display: flex; align-items: center; gap: .4rem; margin: 0 1rem .5rem; padding: .45rem .7rem; border-radius: 9px;
   background: rgba(255, 255, 255, .04); border: 1px solid var(--app-sidebar-border); font-size: .74rem; color: rgba(255, 255, 255, .6);
