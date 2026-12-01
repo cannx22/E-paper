@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiyat Listesi</title>
+<style>
+  body { font-family: "Inter Variable", Inter, Segoe UI, Arial, sans-serif; color: #111; margin: 24px; font-size: 12px; }
+  h1 { font-size: 20px; margin: 0 0 2px; } .sub { color: #555; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; page-break-inside: auto; }
+  th, td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; } th { background: #f2f2f2; font-size: 11px; }
+  td.r, th.r { text-align: right; white-space: nowrap; } h2 { font-size: 14px; margin: 16px 0 4px; border-left: 4px solid #5b6cff; padding-left: 6px; }
+  .old { text-decoration: line-through; color: #888; } .bar { margin-bottom: 12px; }
+  @media print { .bar { display: none; } body { margin: 10mm; } tr { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="bar"><button onclick="window.print()">Yazdır / PDF olarak kaydet</button></div>
+<h1 id="title">Fiyat Listesi</h1>
+<div class="sub" id="sub"></div>
+<div id="out">Yükleniyor...</div>
+<script>
+function e(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function fmt(n){ return n == null ? '' : Number(n).toLocaleString('tr-TR', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+Promise.all([fetch('/api/me').then(function(r){ return r.json(); }), fetch('/api/products?' + location.search.slice(1) + '&limit=5000&status=active').then(function(r){ return r.json(); })]).then(function(x){
+  var me = x[0], list = x[1].products;
+  document.getElementById('title').textContent = (me.tenantName || me.companyName || '') + ' — Fiyat Listesi';
+  document.getElementById('sub').textContent = new Date().toLocaleString('tr-TR') + ' · ' + list.length + ' ürün · fiyatlar KDV dahil';
+  var groups = {};
+  list.forEach(function(p){ var k = p.categoryName || p.category || 'Diğer'; (groups[k] = groups[k] || []).push(p); });
+  document.getElementById('out').innerHTML = Object.keys(groups).sort(function(a, b){ return a.localeCompare(b, 'tr'); }).map(function(k){
+    return '<h2>' + e(k) + '</h2><table><thead><tr><th>Stok kodu</th><th>Ürün</th><th>Birim</th><th class="r">Birim fiyat</th><th class="r">Eski fiyat</th><th class="r">Fiyat</th></tr></thead><tbody>' +
+      groups[k].map(function(p){
+        return '<tr><td>' + e(p.code) + '</td><td>' + e(p.name) + '</td><td>' + e(p.unit || '') + '</td><td class="r">' + e(p.unitPriceText || '') + '</td>' +
+          '<td class="r">' + (p.oldPrice > p.price ? '<span class="old">' + fmt(p.oldPrice) + '</span>' : '') + '</td><td class="r"><b>' + fmt(p.price) + '</b></td></tr>';
+      }).join('') + '</tbody></table>';
+  }).join('') || 'Ürün yok.';
+  setTimeout(function(){ window.print(); }, 400);
+});
+</script>
+</body>
+</html>

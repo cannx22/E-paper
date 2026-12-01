@@ -128,7 +128,12 @@
     'user.2fa_recovery_used': 'Kurtarma kodu kullanıldı', 'user.invited': 'Davet gönderildi', 'user.invite_accepted': 'Davet kabul edildi',
     'user.password_reset_requested': 'Şifre sıfırlama istendi', 'user.password_reset_done': 'Şifre sıfırlama tamamlandı',
     'device.template': 'Etikete özel şablon', 'device.bulk_unbind': 'Toplu eşleşme kaldırma', 'device.bulk_move': 'Toplu şubeye taşıma',
-    'design.default_set': 'Ekran varsayılan şablonu'
+    'design.default_set': 'Ekran varsayılan şablonu',
+    'price.changed': 'Fiyat değişti (seviye)', 'price.bulk_changed': 'Toplu fiyat değişimi', 'price.approved': 'Fiyat değişimi onaylandı', 'price.rejected': 'Fiyat değişimi reddedildi',
+    'product.exported': 'Ürünler dışa aktarıldı', 'product.images': 'Toplu ürün görseli', 'product.field_defined': 'Özel alan tanımlandı',
+    'product.bulk_activate': 'Toplu aktif', 'product.bulk_deactivate': 'Toplu pasif', 'product.bulk_sale_closed': 'Toplu satışa kapatma', 'product.bulk_removed': 'Toplu raftan kaldırma',
+    'product.bulk_set_category': 'Toplu kategori', 'product.bulk_set_department': 'Toplu reyon', 'product.bulk_set_template': 'Toplu şablon', 'product.bulk_refresh': 'Toplu etiket yenileme',
+    'product.bulk_unbind': 'Toplu eşleşme kaldırma', 'product.bulk_delete': 'Toplu ürün silme', 'fx.updated': 'Döviz kuru güncellendi'
   };
   var JOB_STATUS = {
     queued: ['Bekliyor', 'yellow', 'ti-clock'], sending: ['Gönderiliyor', 'blue', 'ti-loader-2'], received: ['Gateway aldı', 'cyan', 'ti-router'],
@@ -216,6 +221,7 @@
       }
       var modal = tabler.Modal.getOrCreateInstance(dialogEl);
       var done = false, result = null;
+      dialogEl.querySelector('.modal-dialog').className = 'modal-dialog modal-dialog-centered modal-dialog-scrollable ' + (opts.size || '');
       dialogEl.querySelector('.modal-status').className = 'modal-status ' + (opts.danger ? 'bg-danger' : 'bg-primary');
       dialogEl.querySelector('.modal-title').textContent = opts.title || '';
       dialogEl.querySelector('.modal-body').innerHTML = opts.html || '';

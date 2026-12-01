@@ -24,6 +24,7 @@
     "@tabler/icons-webfont": "^3.48.0",
     "express": "^5.2.1",
     "html5-qrcode": "^2.3.8",
+    "jszip": "^3.10.2",
     "nodemailer": "^6.10.1",
     "pg": "^8.23.0",
     "qrcode": "^1.5.4",

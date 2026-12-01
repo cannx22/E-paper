@@ -58,6 +58,7 @@ app.use('/vendor/tabler-icons', vendor('@tabler/icons-webfont/dist'));
 app.use('/vendor/xlsx', vendor('xlsx/dist'));
 app.use('/vendor/html5-qrcode', vendor('html5-qrcode'));
 app.use('/vendor/inter', vendor('@fontsource-variable/inter'));
+app.use('/vendor/jszip', vendor('jszip/dist'));
 
 // Tasarim fontlari (TTF): tarayici ve sunucu cizimi ayni dosyalari kullanir.
 const FONT_ROUTES = require('./render').fontRoutes();
@@ -89,6 +90,7 @@ app.get('/profile', auth.requirePage(), page('profile.html'));
 app.get('/history', auth.requirePage('audit.view'), page('history.html'));
 app.get('/updates', auth.requirePage('audit.view'), page('updates.html'));
 app.get('/products', auth.requirePage('product.view'), page('products.html'));
+app.get('/products/print', auth.requirePage('product.export'), page('products-print.html'));
 app.get('/designs', auth.requirePage('design.view'), page('designs.html'));
 app.get('/designs/:id/edit', auth.requirePage('design.view'), page('designer.html'));
 app.get('/updates/:id', auth.requirePage('audit.view'), page('update-batch.html'));
@@ -144,6 +146,7 @@ async function start() {
   gateways.attach(server);
   await queue.start();
   notify.start();
+  require('./fx').start();
   // Denetim kaydi saklama suresi: gunde bir kez eski kayitlari sil.
   setInterval(async () => {
     try { await audit.purge(await settings.get('audit_retention_days')); } catch (e) { console.error('[audit]', e.message); }

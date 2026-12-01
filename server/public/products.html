@@ -7,17 +7,47 @@
 <link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
 <link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
 <link rel="stylesheet" href="/static/app.css">
+<style>
+  .ls-dot { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; margin-right:.3rem; }
+  .ls-ok { background: var(--tblr-green); } .ls-pending { background: var(--tblr-yellow); } .ls-error { background: var(--tblr-red); } .ls-unbound { background: var(--tblr-secondary); opacity:.5; }
+  #bulkBar { position: sticky; top: 0; z-index: 5; }
+  .prod-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; background:#fff; }
+  .map-table select { min-width: 12rem; }
+  .spark { width: 100%; height: 70px; }
+</style>
 </head>
 <body>
 <div class="page">
 <div id="app-sidebar"></div>
 <div class="page-wrapper">
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
-    <div class="col"><div class="page-pretitle">Fiyatın tek kaynağı</div><h2 class="page-title"><i class="ti ti-shopping-cart me-2"></i>Ürünler</h2></div>
+    <div class="col"><div class="page-pretitle">Etikete basılan her bilginin tek kaynağı</div><h2 class="page-title"><i class="ti ti-shopping-cart me-2"></i>Ürünler</h2></div>
     <div class="col-auto ms-auto"><div class="btn-list">
-      <button class="btn" id="tplBtn"><i class="ti ti-layout-grid me-1"></i>Ekran Şablonları</button>
-      <button class="btn" id="importBtn" data-can="product.manage"><i class="ti ti-file-spreadsheet me-1"></i>Excel İçe Aktar</button>
-      <button class="btn btn-primary" id="newBtn" data-can="product.manage"><i class="ti ti-plus me-1"></i>Yeni Ürün</button>
+      <button class="btn" id="approvalsBtn" hidden><i class="ti ti-gavel me-1"></i>Fiyat Onayları <span class="badge bg-red ms-1" id="approvalsCount">0</span></button>
+      <div class="dropdown">
+        <button class="btn dropdown-toggle" data-bs-toggle="dropdown"><i class="ti ti-adjustments me-1"></i>Ayarlar</button>
+        <div class="dropdown-menu dropdown-menu-end">
+          <a class="dropdown-item" href="#" data-open="categories"><i class="ti ti-category me-2"></i>Kategori ağacı</a>
+          <a class="dropdown-item" href="#" data-open="fields" data-can="tenant.edit"><i class="ti ti-forms me-2"></i>Özel alanlar</a>
+          <a class="dropdown-item" href="#" data-open="pricelists"><i class="ti ti-list-numbers me-2"></i>Fiyat listeleri</a>
+          <a class="dropdown-item" href="#" data-open="fx"><i class="ti ti-currency-dollar me-2"></i>Döviz kurları</a>
+          <div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="#" id="tplBtn"><i class="ti ti-layout-grid me-2"></i>Ekran şablonları</a>
+        </div>
+      </div>
+      <div class="dropdown">
+        <button class="btn dropdown-toggle" data-bs-toggle="dropdown"><i class="ti ti-file-spreadsheet me-1"></i>İçe / Dışa Aktar</button>
+        <div class="dropdown-menu dropdown-menu-end">
+          <a class="dropdown-item" href="#" id="importBtn" data-can="product.manage"><i class="ti ti-upload me-2"></i>Excel / CSV içe aktar</a>
+          <a class="dropdown-item" href="#" id="imgZipBtn" data-can="product.edit"><i class="ti ti-photo-up me-2"></i>Görselleri ZIP ile yükle</a>
+          <a class="dropdown-item" href="#" id="tmplXlsx"><i class="ti ti-download me-2"></i>Hazır Excel şablonu</a>
+          <div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="#" id="expXlsx" data-can="product.export"><i class="ti ti-file-type-xls me-2"></i>Excel'e aktar</a>
+          <a class="dropdown-item" href="#" id="expCsv" data-can="product.export"><i class="ti ti-file-type-csv me-2"></i>CSV indir</a>
+          <a class="dropdown-item" href="#" id="expPdf" data-can="product.export"><i class="ti ti-file-type-pdf me-2"></i>PDF fiyat listesi</a>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="newBtn" data-can="product.create"><i class="ti ti-plus me-1"></i>Yeni Ürün</button>
     </div></div>
   </div></div></div>
 
@@ -37,63 +67,171 @@
     <div class="card">
       <div class="card-body border-bottom py-3">
         <div class="row g-2">
-          <div class="col-md-5"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span><input class="form-control" id="fQ" placeholder="Ürün adı, stok kodu veya barkod"></div></div>
-          <div class="col-md-3"><select class="form-select" id="fCategory"><option value="">Tüm kategoriler</option></select></div>
-          <div class="col-md-4"><select class="form-select" id="fFilter">
-            <option value="">Tüm ürünler</option><option value="pending">Etiketi güncellenmeyi bekleyenler</option><option value="unbound">Etikete bağlı olmayanlar</option></select></div>
+          <div class="col-lg-4"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-barcode"></i></span><input class="form-control" id="fQ" placeholder="Ad, stok kodu, barkod, PLU (okuyucuyla okutun)" autofocus></div></div>
+          <div class="col-6 col-lg-2"><select class="form-select" id="fCategory"></select></div>
+          <div class="col-6 col-lg-2"><select class="form-select" id="fDepartment"></select></div>
+          <div class="col-6 col-lg-2"><select class="form-select" id="fBranch"></select></div>
+          <div class="col-6 col-lg-2"><select class="form-select" id="fFilter">
+            <option value="">Tüm ürünler</option>
+            <option value="campaign">Kampanyada olanlar</option>
+            <option value="unbound">Etiketi olmayanlar</option>
+            <option value="error">Etiketi hatalı olanlar</option>
+            <option value="pending">Etiketi güncellenmeyi bekleyenler</option>
+            <option value="price24h">Son 24 saatte fiyatı değişenler</option>
+            <option value="expiring">SKT'si yaklaşanlar (7 gün)</option>
+            <option value="outofstock">Stokta olmayanlar</option>
+            <option value="lowstock">Minimum stok altındakiler</option>
+            <option value="nohks">HKS künyesi eksik (manav)</option>
+            <option value="inactive">Pasif / satışa kapalı / raftan kalkan</option>
+          </select></div>
+          <div class="col-6 col-lg-2" id="fTenantWrap" hidden><select class="form-select" id="fTenant"></select></div>
+          <div class="col-6 col-lg-2"><select class="form-select" id="fBrand"></select></div>
+          <div class="col-12 col-lg-auto ms-auto d-flex gap-2">
+            <select class="form-select" id="viewSel" style="min-width:10rem"><option value="">Görünüm: varsayılan</option></select>
+            <button class="btn btn-icon" id="saveView" title="Bu görünümü kaydet"><i class="ti ti-device-floppy"></i></button>
+            <div class="dropdown"><button class="btn btn-icon" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Sütunlar"><i class="ti ti-columns"></i></button>
+              <div class="dropdown-menu dropdown-menu-end p-2" id="colMenu" style="min-width:14rem"></div></div>
+          </div>
         </div>
+      </div>
+      <div class="card-body py-2 bg-primary-lt d-flex flex-wrap align-items-center gap-2" id="bulkBar" hidden>
+        <b id="bulkCount"></b>
+        <button class="btn btn-sm" data-bulk="price" data-can="price.edit"><i class="ti ti-percentage me-1"></i>Fiyat güncelle</button>
+        <button class="btn btn-sm" data-bulk="set_category" data-can="product.edit"><i class="ti ti-category me-1"></i>Kategori</button>
+        <button class="btn btn-sm" data-bulk="set_department" data-can="product.edit"><i class="ti ti-building-warehouse me-1"></i>Reyon</button>
+        <button class="btn btn-sm" data-bulk="set_template" data-can="device.edit"><i class="ti ti-layout me-1"></i>Şablon değiştir</button>
+        <button class="btn btn-sm" data-bulk="refresh" data-can="label.send"><i class="ti ti-refresh me-1"></i>Etiketi yenile</button>
+        <div class="dropdown"><button class="btn btn-sm dropdown-toggle" data-bs-toggle="dropdown">Durum</button><div class="dropdown-menu">
+          <a class="dropdown-item" href="#" data-bulk="activate">Aktif yap</a><a class="dropdown-item" href="#" data-bulk="deactivate">Pasife al</a>
+          <a class="dropdown-item" href="#" data-bulk="sale_closed">Satışa kapat</a><a class="dropdown-item" href="#" data-bulk="removed">Raftan kaldırıldı</a>
+          <a class="dropdown-item" href="#" data-bulk="unbind">Etiket eşleşmesini kaldır</a></div></div>
+        <button class="btn btn-sm" data-bulk="export" data-can="product.export"><i class="ti ti-download me-1"></i>Dışa aktar</button>
+        <button class="btn btn-sm btn-ghost-danger" data-bulk="delete" data-can="product.delete"><i class="ti ti-trash me-1"></i>Sil</button>
+        <button class="btn btn-sm btn-link ms-auto" id="bulkClear">Seçimi temizle</button>
       </div>
       <div class="table-responsive">
         <table class="table table-vcenter card-table table-hover">
-          <thead><tr><th>Ürün</th><th class="text-end">Fiyat</th><th>Birim</th><th>Kategori</th><th>Etiketler</th><th class="w-1"></th></tr></thead>
-          <tbody id="rows"><tr><td colspan="6">Yükleniyor...</td></tr></tbody>
+          <thead id="thead"></thead>
+          <tbody id="rows"><tr><td colspan="9">Yükleniyor...</td></tr></tbody>
         </table>
       </div>
-      <div class="card-footer small text-secondary" id="countInfo"></div>
+      <div class="card-footer d-flex align-items-center"><span class="small text-secondary" id="countInfo"></span>
+        <button class="btn btn-sm ms-auto" id="moreBtn" hidden>Daha fazla göster</button></div>
     </div>
   </div></div>
 </div></div>
 
-<!-- Urun duzenleme -->
-<div class="modal modal-blur fade" id="productModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-  <form id="pForm" autocomplete="off">
+<!-- Urun penceresi -->
+<div class="modal modal-blur fade" id="productModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <form id="pForm" autocomplete="off" class="d-flex flex-column" style="min-height:0">
     <div class="modal-header"><h5 class="modal-title" id="pTitle">Ürün</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-    <div class="modal-body">
-      <div class="row g-3">
-        <div class="col-12" id="pDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" name="tenantId" id="pDealer"></select></div>
-        <div class="col-12"><label class="form-label required">Ürün adı</label><input class="form-control form-control-lg" name="name" maxlength="200" required></div>
-        <div class="col-md-4"><label class="form-label">Fiyat</label><input class="form-control" name="price" inputmode="decimal" placeholder="189,90"></div>
-        <div class="col-md-4"><label class="form-label">Eski fiyat</label><input class="form-control" name="oldPrice" inputmode="decimal" placeholder="219,90">
-          <div class="form-hint">Fiyattan büyükse etikette indirim olarak gösterilir.</div></div>
-        <div class="col-md-4"><label class="form-label">Birim</label><input class="form-control" name="unit" maxlength="20" list="unitList" placeholder="TL">
-          <datalist id="unitList"><option value="TL"><option value="TL/KG"><option value="TL/AD"><option value="TL/LT"><option value="KG"><option value="ADET"></datalist></div>
-        <div class="col-md-12"><label class="form-label">Birim fiyat</label><input class="form-control" name="birimFiyat" maxlength="40" placeholder="1.800,00 TL/KG">
-          <div class="form-hint">Etikette zorunlu birim fiyat (kg / litre / adet başına). Tasarımda <code>{{birim_fiyat}}</code>.</div></div>
-        <div class="col-md-6"><label class="form-label">Stok kodu</label><input class="form-control mono" name="code" maxlength="60" placeholder="Boşsa otomatik verilir">
-          <div class="form-hint">ERP / Excel ile eşleşme anahtarı.</div></div>
-        <div class="col-md-6"><label class="form-label">Barkod</label><input class="form-control mono" name="barcode" maxlength="32" inputmode="numeric"></div>
-        <div class="col-md-6"><label class="form-label">Alt başlık</label><input class="form-control" name="subtitle" maxlength="200" placeholder="Yerli üretim"></div>
-        <div class="col-md-6"><label class="form-label">Kategori</label><input class="form-control" name="category" maxlength="60" list="catList"><datalist id="catList"></datalist></div>
-        <div class="col-12"><label class="form-label">Kampanya metni</label><input class="form-control" name="campaignText" maxlength="120" placeholder="Boşsa kampanya gösterilmez (örn. 2 AL 1 ÖDE)"></div>
-      </div>
-      <div id="pDevices" class="mt-4" hidden>
-        <div class="d-flex align-items-center mb-2"><div class="form-label mb-0"><i class="ti ti-tags me-1"></i>Bu ürünü gösteren etiketler</div></div>
-        <div class="list-group list-group-flush border rounded mb-2" id="pDeviceList"></div>
-        <div class="input-group" data-can="product.manage">
-          <span class="input-group-text"><i class="ti ti-barcode"></i></span>
-          <input class="form-control mono" id="pBindSerial" maxlength="8" inputmode="numeric" placeholder="Etiket seri no (8 hane) yazın veya okutun" list="deviceOptions">
-          <button class="btn" type="button" id="pBindBtn"><i class="ti ti-link me-1"></i>Etiketi Bağla</button>
+    <div class="modal-body pt-0">
+      <ul class="nav nav-tabs mb-3 sticky-top bg-body pt-2" id="pTabs">
+        <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#ptGeneral">Genel</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ptPrice">Fiyat</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ptLegal">Menşei / SKT / HKS</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ptMore">Stok / Teknik / Gıda</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ptLang">Çok dilli</a></li>
+        <li class="nav-item" id="ptCustomTab"><a class="nav-link" data-bs-toggle="tab" href="#ptCustom">Özel alanlar</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ptLabels">Etiketler</a></li>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane active show" id="ptGeneral"><div class="row g-3">
+          <div class="col-12" id="pDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" name="tenantId" id="pDealer"></select></div>
+          <div class="col-md-9"><label class="form-label required">Ürün adı</label><input class="form-control form-control-lg" name="name" maxlength="200" required></div>
+          <div class="col-md-3"><label class="form-label">Kısa ad</label><input class="form-control" name="shortName" maxlength="60" placeholder="Küçük etiket için"></div>
+          <div class="col-md-4"><label class="form-label">Stok kodu</label><input class="form-control mono" name="code" maxlength="60" placeholder="Boşsa otomatik"></div>
+          <div class="col-md-4"><label class="form-label">Ana barkod</label><input class="form-control mono" name="barcode" maxlength="32" inputmode="numeric"></div>
+          <div class="col-md-4"><label class="form-label">PLU / terazi kodu</label><input class="form-control mono" name="plu" maxlength="20"></div>
+          <div class="col-12"><label class="form-label">Diğer barkodlar</label><input class="form-control mono" name="barcodes" placeholder="EAN-13, EAN-8, UPC, Code128, iç barkod — virgülle ayırın">
+            <div class="form-hint">Kontrol hanesi doğrulanır. Etiket eşleştirme ve aramada tüm barkodlar kullanılır.</div></div>
+          <div class="col-md-4"><label class="form-label">Kategori</label><select class="form-select" name="categoryId"></select></div>
+          <div class="col-md-4"><label class="form-label">Reyon</label><input class="form-control" name="department" maxlength="60" list="deptList" placeholder="Manav, Şarküteri..."><datalist id="deptList"></datalist></div>
+          <div class="col-md-4"><label class="form-label">Marka</label><input class="form-control" name="brand" maxlength="80" list="brandList"><datalist id="brandList"></datalist></div>
+          <div class="col-md-6"><label class="form-label">Üretici</label><input class="form-control" name="manufacturer" maxlength="120"></div>
+          <div class="col-md-6"><label class="form-label">Tedarikçi</label><input class="form-control" name="supplier" maxlength="120"></div>
+          <div class="col-md-6"><label class="form-label">Alt başlık</label><input class="form-control" name="subtitle" maxlength="200"></div>
+          <div class="col-md-3"><label class="form-label">Birim</label><input class="form-control" name="unit" maxlength="20" list="unitList" placeholder="adet, kg, lt">
+            <datalist id="unitList"><option value="adet"><option value="kg"><option value="g"><option value="lt"><option value="ml"><option value="metre"><option value="paket"><option value="TL"></datalist></div>
+          <div class="col-md-3"><label class="form-label">Durum</label><select class="form-select" name="status"><option value="active">Aktif / satışta</option><option value="sale_closed">Satışa kapalı</option><option value="removed">Raftan kaldırıldı</option></select></div>
+          <div class="col-md-6"><label class="form-label">Kampanya metni</label><input class="form-control" name="campaignText" maxlength="120" placeholder="2 AL 1 ÖDE"></div>
+          <div class="col-md-6"><label class="form-label">Görsel</label><div class="d-flex gap-2 align-items-center"><img id="pImg" class="prod-thumb" hidden><input type="file" class="form-control" id="pImgFile" accept="image/*"><button type="button" class="btn btn-icon" id="pImgDel" title="Görseli kaldır"><i class="ti ti-x"></i></button></div>
+            <input type="hidden" name="image"><div class="form-hint">Otomatik 400 px'e küçültülür.</div></div>
+          <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="active" checked><span class="form-check-label">Aktif</span></label></div>
+        </div></div>
+
+        <div class="tab-pane" id="ptPrice"><div class="row g-3">
+          <div class="col-md-3"><label class="form-label">Satış fiyatı</label><input class="form-control form-control-lg" name="price" inputmode="decimal" placeholder="189,90"></div>
+          <div class="col-md-3"><label class="form-label">Eski fiyat (üstü çizili)</label><input class="form-control" name="oldPrice" inputmode="decimal"><div class="form-hint">Fiyattan büyükse indirim gösterilir.</div></div>
+          <div class="col-md-3"><label class="form-label">Üye / kart fiyatı</label><input class="form-control" name="memberPrice" inputmode="decimal"></div>
+          <div class="col-md-3"><label class="form-label">Kampanya fiyatı</label><input class="form-control" name="campaignPrice" inputmode="decimal"></div>
+          <div class="col-md-3"><label class="form-label">Çoklu alım</label><input class="form-control" name="multiBuy" maxlength="60" placeholder="3 al 2 öde"></div>
+          <div class="col-md-3"><label class="form-label">KDV oranı (%)</label><input class="form-control" name="vatRate" inputmode="decimal" list="vatList"><datalist id="vatList"></datalist></div>
+          <div class="col-md-3 d-flex align-items-end"><label class="form-check"><input class="form-check-input" type="checkbox" name="vatIncluded" checked><span class="form-check-label">Fiyat KDV dahil</span></label></div>
+          <div class="col-md-3"><label class="form-label">Maliyet</label><input class="form-control" name="cost" inputmode="decimal"><div class="form-hint">Altında fiyatta uyarı verilir.</div></div>
+          <div class="col-md-3"><label class="form-label">Para birimi</label><select class="form-select" name="currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></div>
+          <div class="col-md-3"><label class="form-label">Döviz fiyatı</label><input class="form-control" name="fxPrice" inputmode="decimal"><div class="form-hint">Doluysa TL fiyat kurdan hesaplanır.</div></div>
+          <div class="col-md-3"><label class="form-label">Ambalaj miktarı</label><input class="form-control" name="unitQty" inputmode="decimal" placeholder="0,5"></div>
+          <div class="col-md-3"><label class="form-label">Birim fiyat tabanı</label><select class="form-select" name="unitBase"><option value="">-</option><option value="kg">kg</option><option value="lt">lt</option><option value="m">metre</option><option value="adet">adet</option></select>
+            <div class="form-hint" id="unitPricePreview"></div></div>
+          <div class="col-12"><label class="form-label">Fiyat değişikliği notu / sebebi</label><input class="form-control" name="priceNote" maxlength="300"></div>
+          <div class="col-12" id="pPriceInfo"></div>
+          <div class="col-12" id="pLevels"></div>
+          <div class="col-12" id="pHistory"></div>
+        </div></div>
+
+        <div class="tab-pane" id="ptLegal"><div class="row g-3">
+          <div class="col-md-6"><label class="form-label">Menşei / üretim yeri</label><input class="form-control" name="origin" maxlength="120"></div>
+          <div class="col-md-3"><label class="form-label">Üretim tarihi</label><input class="form-control" type="date" name="productionDate"></div>
+          <div class="col-md-3"><label class="form-label">Son kullanma tarihi</label><input class="form-control" type="date" name="expiryDate"></div>
+          <div class="col-md-4"><label class="form-label">Parti / lot no</label><input class="form-control mono" name="lotNo" maxlength="60"></div>
+          <div class="col-md-4"><label class="form-label">HKS künye no</label><input class="form-control mono" name="hksTag" maxlength="60"></div>
+          <div class="col-md-4"><label class="form-label">Üretici sicil no</label><input class="form-control mono" name="producerReg" maxlength="60"></div>
+          <div class="col-12"><label class="form-label">Hal bilgisi</label><input class="form-control" name="halInfo" maxlength="200"></div>
+        </div></div>
+
+        <div class="tab-pane" id="ptMore"><div class="row g-3">
+          <div class="col-md-3"><label class="form-label">Stok miktarı</label><input class="form-control" name="stockQty" inputmode="decimal"></div>
+          <div class="col-md-3"><label class="form-label">Minimum stok</label><input class="form-control" name="minStock" inputmode="decimal"></div>
+          <div class="col-md-6"><label class="form-label">QR içeriği</label><input class="form-control" name="qrContent" maxlength="500" placeholder="https://... ürün sayfası, tarif, menü"></div>
+          <div class="col-md-6"><label class="form-label">İçindekiler</label><textarea class="form-control" name="icerik" rows="3"></textarea></div>
+          <div class="col-md-6"><label class="form-label">Alerjen bilgisi</label><textarea class="form-control" name="allergens" rows="3"></textarea></div>
+          <div class="col-md-6"><label class="form-label">Kalori / besin değerleri</label><textarea class="form-control" name="nutrition" rows="2"></textarea></div>
+          <div class="col-md-3"><label class="form-label">Taksit bilgisi</label><input class="form-control" name="installment" maxlength="200"></div>
+          <div class="col-md-3"><label class="form-label">Garanti süresi</label><input class="form-control" name="warranty" maxlength="120"></div>
+          <div class="col-12"><label class="form-label">Teknik özellikler</label><textarea class="form-control" name="specs" rows="2"></textarea></div>
+          <div class="col-md-6"><label class="form-label">ERP kimliği</label><input class="form-control mono" name="externalId" maxlength="80"></div>
+          <div class="col-md-6"><label class="form-label">Kaynak sistem</label><input class="form-control" name="sourceSystem" maxlength="40" placeholder="logo, mikro, nebim..."></div>
+        </div></div>
+
+        <div class="tab-pane" id="ptLang"><div class="row g-3">
+          <div class="col-md-6"><label class="form-label">İngilizce ad</label><input class="form-control" name="name_en" maxlength="200"></div>
+          <div class="col-md-6"><label class="form-label">Arapça ad</label><input class="form-control" name="name_ar" maxlength="200" dir="rtl"></div>
+          <div class="col-md-6"><label class="form-label">Rusça ad</label><input class="form-control" name="name_ru" maxlength="200"></div>
+          <div class="col-md-6"><label class="form-label">Almanca ad</label><input class="form-control" name="name_de" maxlength="200"></div>
+          <div class="col-12 small text-secondary">Şablonlarda <code>{{urun_adi_en}}</code>, <code>{{urun_adi_ar}}</code>, <code>{{urun_adi_ru}}</code> olarak kullanılır (otel ve turistik bölgeler).</div>
+        </div></div>
+
+        <div class="tab-pane" id="ptCustom"><div class="row g-3" id="pCustom"></div></div>
+
+        <div class="tab-pane" id="ptLabels">
+          <div class="list-group list-group-flush border rounded mb-2" id="pDeviceList"></div>
+          <div class="input-group" data-can="device.assign" id="pBindWrap">
+            <span class="input-group-text"><i class="ti ti-barcode"></i></span>
+            <input class="form-control mono" id="pBindSerial" maxlength="8" inputmode="numeric" placeholder="Etiket seri no (8 hane) yazın veya okutun" list="deviceOptions">
+            <button class="btn" type="button" id="pBindBtn"><i class="ti ti-link me-1"></i>Etiketi Bağla</button>
+          </div>
+          <datalist id="deviceOptions"></datalist>
+          <div class="form-hint">Bir ürüne birden fazla etiket bağlanabilir (aynı ürün iki rafta, bir de kasa önünde). Bir etiket tek ürünü gösterir; başka ürüne bağlıysa bu ürüne taşınır.</div>
         </div>
-        <datalist id="deviceOptions"></datalist>
-        <div class="form-hint">Bir etiket aynı anda tek ürünü gösterir; başka ürüne bağlıysa bu ürüne taşınır.</div>
       </div>
       <div id="pMsg" class="alert alert-danger mt-3 mb-0" hidden></div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost-danger me-auto" id="pDelete" hidden><i class="ti ti-trash me-1"></i>Sil</button>
       <button type="button" class="btn" data-bs-dismiss="modal">Kapat</button>
-      <button type="submit" class="btn" id="pSave" data-can="product.manage">Kaydet</button>
-      <button type="button" class="btn btn-primary" id="pSaveSend" data-can="product.manage"><i class="ti ti-send me-1"></i>Kaydet ve Etiketlere Gönder</button>
+      <button type="submit" class="btn" id="pSave">Kaydet</button>
+      <button type="button" class="btn btn-primary" id="pSaveSend" data-can="label.send"><i class="ti ti-send me-1"></i>Kaydet ve Etiketlere Gönder</button>
     </div>
   </form>
 </div></div></div>
@@ -103,8 +241,8 @@
   <div class="modal-header"><h5 class="modal-title"><i class="ti ti-layout-grid me-2"></i>Ekran Şablonları</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
     <p class="text-secondary small">Her ekran boyutu için etiketlerin hangi tasarımla çizileceğini seçin. Ürün bilgileri tasarımdaki
-      <code>{{urun_adi}}</code>, <code>{{fiyat}}</code>, <code>{{eski_fiyat}}</code>, <code>{{birim}}</code>, <code>{{barkod}}</code> gibi alanlara yazılır.
-      Başka boyut için yapılmış bir tasarım seçerseniz ekrana otomatik ölçeklenir. Seçim yapılmazsa o ekrana ait ilk hazır şablon kullanılır.</p>
+      <code>{{urun_adi}}</code>, <code>{{fiyat}}</code>, <code>{{eski_fiyat}}</code>, <code>{{birim_fiyat}}</code>, <code>{{skt}}</code>, <code>{{hks_kunye}}</code> gibi alanlara yazılır.
+      Başka boyut için yapılmış bir tasarım seçerseniz ekrana otomatik ölçeklenir.</p>
     <div class="mb-3" id="tplDealerWrap" hidden><label class="form-label">Kimin için</label><select class="form-select" id="tplDealer"></select></div>
     <div class="table-responsive"><table class="table table-vcenter table-sm">
       <thead><tr><th>Ekran</th><th class="text-center">Etiket</th><th style="min-width:280px">Şablon</th></tr></thead>
@@ -115,28 +253,46 @@
   <div class="modal-footer"><button type="button" class="btn" data-bs-dismiss="modal">Kapat</button></div>
 </div></div></div>
 
-<!-- Excel ice aktarma -->
-<div class="modal modal-blur fade" id="importModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-  <div class="modal-header"><h5 class="modal-title"><i class="ti ti-file-spreadsheet me-2"></i>Excel ile Ürün Aktar</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+<!-- Ice aktarma sihirbazi -->
+<div class="modal modal-blur fade" id="importModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="ti ti-file-spreadsheet me-2"></i>Excel / CSV İçe Aktarma</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <p class="text-secondary">Ürünler <b>Stok Kodu</b>na göre eşleşir (stok kodu boşsa barkoda göre). Var olan ürün güncellenir, olmayan eklenir.
-      Fiyatı değişen ürünlerin etiketleri "güncellenmeyi bekleyen" olur.</p>
-    <div class="mb-3" id="iDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" id="iDealer"></select></div>
-    <div class="row g-2 align-items-center">
-      <div class="col-auto"><button type="button" class="btn" id="iTemplate"><i class="ti ti-download me-1"></i>Örnek Excel</button></div>
-      <div class="col"><input type="file" class="form-control" id="iFile" accept=".xlsx,.xls,.csv"></div>
+    <div class="steps steps-counter mb-3"><span class="step-item" id="st1">Dosya</span><span class="step-item" id="st2">Sütun eşleme</span><span class="step-item" id="st3">Sonuç</span></div>
+    <div id="iStep1">
+      <div class="row g-3">
+        <div class="col-md-4" id="iDealerWrap" hidden><label class="form-label required">Firma</label><select class="form-select" id="iDealer"></select></div>
+        <div class="col-md-4"><label class="form-label">Mod</label><select class="form-select" id="iMode">
+          <option value="upsert">Ekle ve güncelle</option><option value="prices_only">Sadece fiyatları güncelle</option><option value="create_only">Sadece yeni ürünleri ekle</option></select></div>
+        <div class="col-md-4"><label class="form-label">Dosya (.xlsx, .xls, .csv)</label><input type="file" class="form-control" id="iFile" accept=".xlsx,.xls,.csv"></div>
+      </div>
+      <p class="text-secondary small mt-3 mb-0">Eşleşme: ERP kimliği &gt; stok kodu &gt; barkod. "Şube kodu" sütunu verilirse fiyat o şubenin fiyatına yazılır. Fiyatı değişen ürünlerin etiketleri "güncellenmeyi bekleyen" olur.</p>
     </div>
-    <div id="iPreview" class="mt-3"></div>
+    <div id="iStep2" hidden>
+      <div class="small text-secondary mb-2" id="iInfo"></div>
+      <div class="row g-3">
+        <div class="col-lg-5"><div class="table-responsive"><table class="table table-sm map-table"><thead><tr><th>Dosyadaki sütun</th><th>Panel alanı</th></tr></thead><tbody id="iMap"></tbody></table></div>
+          <label class="form-label mt-2">Dönüşüm</label>
+          <label class="form-check"><input class="form-check-input" type="checkbox" id="iVatEx"><span class="form-check-label">Fiyatlar KDV hariç; KDV ekle</span></label>
+        </div>
+        <div class="col-lg-7"><div class="small fw-bold mb-1">Önizleme (ilk 10 satır)</div><div class="table-responsive" style="max-height:340px"><table class="table table-sm" id="iPrev"></table></div></div>
+      </div>
+    </div>
+    <div id="iStep3" hidden></div>
   </div>
   <div class="modal-footer">
     <button type="button" class="btn" data-bs-dismiss="modal">Kapat</button>
-    <button type="button" class="btn btn-primary" id="iGo" disabled><i class="ti ti-upload me-1"></i>Aktar</button>
+    <button type="button" class="btn" id="iBack" hidden>Geri</button>
+    <button type="button" class="btn btn-primary" id="iGo" disabled><i class="ti ti-arrow-right me-1"></i>Devam</button>
   </div>
 </div></div></div>
 
+<input type="file" id="zipFile" accept=".zip" hidden>
+
 <script src="/vendor/tabler/js/tabler.min.js"></script>
 <script src="/vendor/xlsx/xlsx.full.min.js"></script>
+<script src="/vendor/jszip/jszip.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/org-forms.js"></script>
 <script src="/static/products.js"></script>
 </body>
 </html>

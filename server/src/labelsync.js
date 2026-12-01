@@ -35,20 +35,74 @@ function hasDiscount(p) {
   return p.old_price != null && p.price != null && Number(p.old_price) > Number(p.price);
 }
 
-// Urun -> tasarim dinamik alanlari ({{urun_adi}} vb.)
-function productData(p, businessName) {
+function trDate(d) {
+  if (!d) return '';
+  const s = d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : s;
+}
+const CURRENCY_SIGN = { TRY: '₺', USD: '$', EUR: '€', GBP: '£' };
+
+// Urun -> tasarim dinamik alanlari ({{urun_adi}} vb.). p: urun satiri (fiyat
+// alanlari etiketin subesine gore gecerli fiyatla degistirilmis olabilir).
+// ctx: { branchName, zonePath, lowest30 }
+function productData(p, businessName, ctx = {}) {
+  const pricing = require('./pricing');
+  const price = p.price != null ? Number(p.price) : null;
+  const disc = hasDiscount(p);
+  const whole = price != null ? Math.floor(price) : null;
+  const custom = {};
+  for (const [k, v] of Object.entries(p.custom_fields || {})) {
+    custom['ozel_' + k] = typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır') : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? trDate(v) : String(v);
+  }
+  const names = p.names || {};
   return {
     isletme: businessName || '',
     urun_adi: p.name || '',
     alt_baslik: p.subtitle || '',
     fiyat: formatPrice(p.price),
-    eski_fiyat: hasDiscount(p) ? formatPrice(p.old_price) : '',
+    eski_fiyat: disc ? formatPrice(p.old_price) : '',
     birim: p.unit || '',
-    birim_fiyat: (p.extra && p.extra.birim_fiyat) || '',
+    birim_fiyat: pricing.unitPriceText(p.price, p.unit_qty, p.unit_base, p.currency) || (p.extra && p.extra.birim_fiyat) || '',
     barkod: p.barcode || '',
     alt_kod: p.code || '',
     kampanya: p.campaign_text || '',
     icerik: (p.extra && p.extra.icerik) || '',
+    kisa_ad: p.short_name || '',
+    urun_adi_en: names.en || '',
+    urun_adi_ar: names.ar || '',
+    urun_adi_ru: names.ru || '',
+    marka: p.brand || '',
+    uretici: p.manufacturer || '',
+    kategori: p.category || '',
+    reyon: p.department || '',
+    plu: p.plu || '',
+    fiyat_tam: whole != null ? whole.toLocaleString('tr-TR') : '',
+    fiyat_kurus: price != null ? String(Math.round((price - whole) * 100)).padStart(2, '0') : '',
+    para_birimi: CURRENCY_SIGN[p.currency || 'TRY'] || p.currency || '',
+    uye_fiyat: formatPrice(p.member_price),
+    kampanya_fiyat: formatPrice(p.campaign_price),
+    coklu_alim: p.multi_buy || '',
+    indirim_yuzde: disc ? '%' + Math.round((1 - Number(p.price) / Number(p.old_price)) * 100) : '',
+    son30_en_dusuk: disc && ctx.lowest30 != null ? formatPrice(ctx.lowest30) : '',
+    kdv: p.vat_rate != null ? '%' + Number(p.vat_rate).toLocaleString('tr-TR') : '',
+    mensei: p.origin || '',
+    uretim_tarihi: trDate(p.production_date),
+    skt: trDate(p.expiry_date),
+    parti_no: p.lot_no || '',
+    hks_kunye: p.hks_tag || '',
+    uretici_sicil: p.producer_reg || '',
+    hal_bilgisi: p.hal_info || '',
+    stok: p.stock_qty != null ? Number(p.stock_qty).toLocaleString('tr-TR') : '',
+    qr: p.qr_content || '',
+    alerjen: p.allergens || '',
+    besin: p.nutrition || '',
+    taksit: p.installment || '',
+    garanti: p.warranty || '',
+    teknik: p.specs || '',
+    sube: ctx.branchName || '',
+    raf: ctx.zonePath || '',
+    ...custom,
   };
 }
 
@@ -84,8 +138,8 @@ const DEVICE_SELECT = `
          dv.needs_sync, dv.last_update_ok, dv.last_content, dv.last_image_hash,
          coalesce(tn.name, d.name) AS dealer_name,
          m.id AS m_id, m.name AS m_name, m.width_px, m.height_px, m.colors, m.rotation,
-         p.id AS p_id, p.code, p.barcode, p.name AS p_name, p.subtitle, p.unit, p.price, p.old_price,
-         p.campaign_text, p.extra, p.active AS p_active,
+         p.id AS p_id, p.active AS p_active, to_jsonb(p) - 'image' AS product_row,
+         b.name AS branch_name, b.region_id, b.price_list_code, z.name AS zone_name,
          (SELECT j.image_hash FROM update_jobs j WHERE j.serial = dv.id AND j.status IN ('queued', 'sending', 'received')
            ORDER BY j.id DESC LIMIT 1) AS pending_hash,
          (SELECT j.fields FROM update_jobs j WHERE j.serial = dv.id AND j.status IN ('queued', 'sending', 'received')
@@ -94,7 +148,9 @@ const DEVICE_SELECT = `
     JOIN dealers d ON d.id = dv.dealer_id
     LEFT JOIN tenants tn ON tn.id = dv.tenant_id
     LEFT JOIN screen_models m ON m.id = dv.model_id
-    LEFT JOIN products p ON p.id = dv.product_id`;
+    LEFT JOIN products p ON p.id = dv.product_id
+    LEFT JOIN branches b ON b.id = dv.branch_id
+    LEFT JOIN zones z ON z.id = dv.zone_id`;
 
 // Kapsamdaki etiketleri secer.
 //   { serials } belirli etiketler, { productIds } bu urunlere bagli etiketler,
@@ -172,6 +228,11 @@ async function syncDevices(user, devices, opts = {}) {
   const items = [];
   const unchanged = [];
   const skipped = [];
+  // Seviyeli fiyatlar ve "son 30 gun en dusuk" tek seferde yuklenir.
+  const pricing = require('./pricing');
+  const pids = [...new Set(devices.map((d) => d.p_id).filter(Boolean))];
+  const levels = await pricing.pricesFor(pids);
+  const lows = await pricing.lowest30(pids);
 
   for (const dv of devices) {
     const skip = (message) => skipped.push({ serial: dv.id, message });
@@ -180,9 +241,12 @@ async function syncDevices(user, devices, opts = {}) {
       if (dv.state === 'disabled') { skip('Etiket devre dışı'); continue; }
       if (!dv.p_id) { skip('Etikete ürün bağlı değil'); continue; }
       if (dv.p_active === false) { skip('Ürün pasif'); continue; }
+      if (dv.product_row && dv.product_row.status === 'removed') { skip('Ürün raftan kaldırıldı'); continue; }
       if (!dv.m_id) { skip('Etiketin ekran modeli tanımlı değil'); continue; }
-      const product = { code: dv.code, barcode: dv.barcode, name: dv.p_name, subtitle: dv.subtitle, unit: dv.unit,
-        price: dv.price, old_price: dv.old_price, campaign_text: dv.campaign_text, extra: dv.extra };
+      // Etiketin subesinde gecerli fiyat: sube > bolge > firma listesi > urun.
+      const eff = pricing.resolvePrice(dv.product_row, levels.get(dv.p_id) || [], { branchId: dv.branch_id, regionId: dv.region_id, listCode: dv.price_list_code });
+      const product = { ...dv.product_row, price: eff.price, old_price: eff.oldPrice, stock_qty: eff.stock != null ? eff.stock : dv.product_row.stock_qty };
+      const dataCtx = { branchName: dv.branch_name, zonePath: dv.zone_name, lowest30: lows.get(dv.p_id) };
       const model = { id: dv.m_id, name: dv.m_name, width_px: dv.width_px, height_px: dv.height_px, colors: dv.colors, rotation: dv.rotation };
 
       let item;
@@ -198,7 +262,7 @@ async function syncDevices(user, devices, opts = {}) {
         item = { fields };
       } else {
         if (!design) { skip(`${model.name} ekranı için şablon yok; Ürünler → Ekran Şablonları'ndan seçin`); continue; }
-        const data = productData(product, dv.dealer_name);
+        const data = productData(product, dv.dealer_name, dataCtx);
         const rkey = `${design.id}:${design.version}:${model.id}:${stable(data)}`;
         let r = renders.get(rkey);
         if (!r) {

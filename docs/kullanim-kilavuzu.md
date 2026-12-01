@@ -189,3 +189,99 @@ Ayarları → "İşlem geçmişi saklama süresi" (varsayılan 730 gün).
 8. Firma → Güvenlik → destek erişimine 3 gün onay. Bayi → Müşteri olarak gir → bir ürünü
    düzenle → İşlem Geçmişi'nde "Bayi Yönetici → firma@…" görünmeli → Kendi hesabıma dön.
 9. Kullanıcıya IP kısıtı `10.99.99.99` yazın → o kullanıcı başka ağdan giriş yapamamalı.
+
+---
+
+## 3. Ürün yönetimi (Doküman §3) ve fiyat (§1, §7)
+
+### 3.1 Ürün kartı
+**Ürünler → Yeni Ürün** (veya satıra tıklayın). Sekmeler:
+- **Genel:** ad, kısa ad, stok kodu, ana barkod, **diğer barkodlar** (EAN-13/8, UPC, Code128, iç barkod;
+  kontrol hanesi doğrulanır), PLU/terazi kodu, kategori (ağaç), reyon, marka, üretici, tedarikçi,
+  birim, durum (aktif / satışa kapalı / raftan kaldırıldı), kampanya metni, **görsel** (400 px'e küçülür).
+- **Fiyat:** satış, eski (üstü çizili), üye/kart, kampanya fiyatı, çoklu alım ("3 al 2 öde"), KDV
+  oranı ve KDV dahil/hariç, maliyet, para birimi + döviz fiyatı, **ambalaj miktarı + birim fiyat
+  tabanı** (Fiyat Etiketi Yönetmeliği: "90,00 TL/KG" otomatik hesaplanır), değişiklik notu.
+  Altında: **son 30 günün en düşük fiyatı**, seviyeli fiyatlar, şubelerde geçerli fiyat, fiyat
+  geçmişi grafiği ve tablosu (eski → yeni, kim, ne zaman, kaynak: panel / Excel / API / ERP / onay / kur).
+- **Menşei / SKT / HKS:** menşei, üretim tarihi, SKT, parti/lot no, HKS künye no, üretici sicil, hal bilgisi.
+- **Stok / Teknik / Gıda:** stok, minimum stok, QR içeriği, içindekiler, alerjen, besin değerleri,
+  taksit, garanti, teknik özellikler, ERP kimliği, kaynak sistem.
+- **Çok dilli:** EN / AR / RU / DE ad.
+- **Özel alanlar:** firmanın tanımladığı alanlar (3.2).
+- **Etiketler:** bu ürünü gösteren etiketler; seri no ile bağlama / bağlantı kaldırma. Bir ürüne birden
+  fazla etiket bağlanabilir.
+
+Şablonlarda kullanılabilen alanlar: `{{urun_adi}} {{kisa_ad}} {{fiyat}} {{fiyat_tam}} {{fiyat_kurus}}
+{{para_birimi}} {{eski_fiyat}} {{indirim_yuzde}} {{son30_en_dusuk}} {{uye_fiyat}} {{kampanya_fiyat}}
+{{coklu_alim}} {{birim_fiyat}} {{kdv}} {{mensei}} {{skt}} {{uretim_tarihi}} {{parti_no}} {{hks_kunye}}
+{{uretici_sicil}} {{marka}} {{kategori}} {{reyon}} {{stok}} {{qr}} {{alerjen}} {{besin}} {{taksit}}
+{{garanti}} {{teknik}} {{urun_adi_en}} {{urun_adi_ar}} {{urun_adi_ru}} {{sube}} {{raf}} {{ozel_<anahtar>}}`.
+Etiket gönderilirken fiyat, etiketin bulunduğu **şubede geçerli fiyattır** (3.3).
+
+### 3.2 Özel alanlar, kategori ağacı, fiyat listeleri, döviz
+**Ürünler → Ayarlar** menüsü:
+- **Kategori ağacı:** en fazla 4 seviye (Gıda › Meyve Sebze › Domates). Kategori filtresi alt
+  kategorileri de kapsar.
+- **Özel alanlar:** anahtar (`raf_omru`), ad, tip (metin, sayı, tarih, liste, evet/hayır, görsel).
+- **Fiyat listeleri:** perakende, toptan, üye, şube bazlı... Şubenin "Fiyat listesi kodu" (Şube →
+  Düzenle) hangi listeyi göstereceğini belirler.
+- **Döviz kurları:** elle kur veya **TCMB'den çek**. Döviz fiyatlı ürünlerin TL fiyatı yeniden
+  hesaplanır; firma ayarındaki **kur eşiğinin** (varsayılan %1) altındaki değişimde etiket yenilenmez.
+  Döviz fiyatlı ürün varsa kurlar her gün 16:00'dan sonra otomatik çekilir.
+
+### 3.3 Fiyat seviyeleri (firma / bölge / şube)
+Ürün → Fiyat → **Bölge / şube / liste fiyatı ekle**. Geçerlilik sırası: **şube > bölge > firma fiyat
+listesi > ürün fiyatı**. "Şubelerde geçerli fiyat" rozetleri her şubede hangi fiyatın hangi kaynaktan
+geldiğini gösterir. Satırdaki × seviye fiyatını kaldırır (üst seviyeye düşer). Şube müdürü sadece
+kendi şubesinin fiyatını değiştirebilir.
+
+### 3.4 Fiyat güvenlik kuralları ve onay akışı
+- Fiyat **sıfır veya negatif olamaz**.
+- **Maliyetin altında** fiyatta uyarı verilir.
+- Değişim, firma ayarındaki **"Onay gereken fiyat değişimi (%)"** sınırını (varsayılan %50) aşarsa fiyat
+  değişmez, **onay talebi** oluşur ve sayfa başlığında **Fiyat Onayları** rozeti çıkar.
+- **Fiyat onaylama** izni olan biri onaylar veya reddeder. **Talep eden kendi talebini onaylayamaz**
+  (ikinci onay). Onay yetkisi olan kişi kendi değişikliğini kaydederken "Şimdi uygula" diyebilir.
+
+### 3.5 Ürün listesi
+- Arama: ad, stok kodu, **tüm barkodlar**, PLU, marka. Barkod okuyucuyla okutup Enter → tek sonuç
+  varsa ürün doğrudan açılır.
+- Filtreler: kategori, reyon, şube (o şubede etiketi olan), marka, **kampanyada olanlar, etiketi
+  olmayanlar, etiketi hatalı olanlar, bekleyenler, son 24 saatte fiyatı değişenler, SKT'si yaklaşanlar,
+  stokta olmayanlar, minimum stok altı, HKS künyesi eksik manav ürünleri, pasif / satışa kapalı**.
+- **Sütun seçimi** (ızgara ikonu) ve **kaydedilmiş görünümler** (disket ikonu).
+- Etiket durumu noktası: yeşil güncel, sarı bekliyor, kırmızı hata, gri bağlı değil.
+- **Toplu işlem:** satırları seçin → fiyat güncelle, kategori, reyon, şablon değiştir, etiketi yenile,
+  durum (aktif / pasif / satışa kapalı / raftan kaldırıldı / eşleşme kaldır), dışa aktar, sil.
+
+### 3.6 Toplu fiyat değişimi
+Seçili ürünler → **Fiyat güncelle**: yüzde / tutar / sabit, **yuvarlama** (x,90 · x,95 · x,99 · tam
+lira), seviye (firma / bölge / şube), "indirimde eski fiyatı üstü çizili göster", not. **Önizle** ile
+sonucu görün, sonra **Uygula**. Sınırı aşan değişimler onaya düşer.
+
+### 3.7 İçe / dışa aktarma
+- **İçe aktar:** dosya seç → **sütun eşleme** (StokKodu, StokAdi, SatisFiyati1, SubeKodu gibi ERP sütun
+  adları otomatik tanınır) → önizleme → aktar. Modlar: ekle ve güncelle / **sadece fiyatları güncelle** /
+  sadece yeni ürün. "Şube kodu" sütunu o şubenin fiyatını yazar. "Fiyatlar KDV hariç" dönüşümü vardır.
+  Sonuçta **hatalı satırlar** nedenleriyle listelenir ve Excel olarak indirilebilir.
+- **Hazır Excel şablonu**, **Excel'e aktar**, **CSV indir**, **PDF fiyat listesi** (kategoriye göre
+  gruplu; yazdır veya PDF olarak kaydet).
+- **Görselleri ZIP ile yükle:** dosya adı = stok kodu veya barkod (`DOM-001.jpg`).
+- API: `PUT /api/products/bulk` (en fazla 10.000 satır; `Idempotency-Key` başlığıyla aynı istek iki
+  kez işlenmez; ERP kimliği + kaynak sistem ile eşleşir).
+
+### Test adımları
+1. Ayarlar → Kategori ağacı: Gıda › Meyve Sebze. Ayarlar → Özel alanlar: `raf_omru` (Sayı).
+2. Yeni ürün "Domates": barkod `8690000000012`, ek barkod `12345670`, kategori Meyve Sebze, reyon Manav,
+   fiyat 20,00, ambalaj 1 / kg → birim fiyat "20,00 TL/KG"; SKT 5 gün sonra; HKS künye. Liste → "SKT'si
+   yaklaşanlar" filtresinde görünmeli; aramaya `12345670` yazınca bulunmalı.
+3. Domates → Fiyat → bölge fiyatı 22,00, Alsancak şube fiyatı 19,00 → "Şubelerde geçerli fiyat"
+   rozetleri farklı olmalı; fiyat geçmişinde kayıtlar görünmeli.
+4. Firma Ayarları → onay sınırı %20. Fiyat yöneticisiyle fiyatı 30,00 yapın → "onaya gönderildi"
+   mesajı; fiyat değişmemeli. Aynı kişi onaylayamamalı; firma yöneticisi Fiyat Onayları'ndan onaylasın.
+5. Maliyet 29 girip fiyatı 28 yapın → maliyet uyarısı. Fiyatı 0 yapmayı deneyin → reddedilmeli.
+6. Üç ürün seçin → Fiyat güncelle → %5, x,90 → Önizle → Uygula.
+7. StokKodu / SatisFiyati1 / SubeKodu sütunlu bir Excel'i "sadece fiyat" modunda aktarın; sıfır fiyatlı
+   satır hatalı satırlarda görünmeli.
+8. Ürünü USD 10 yapın; Ayarlar → Döviz kurları → USD 34 → ürünün TL fiyatı 340 olmalı.

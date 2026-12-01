@@ -34,8 +34,33 @@ async function seed(h) {
   await ok(firma.post('/api/users', { email: 'davet@test.local', role: 'auditor', invite: true, fullName: 'Denetçi' }));
   await ok(firma.post('/api/roles', { name: 'Kıdemli Reyon', basedOn: 'operator', permissions: ['product.view', 'product.edit', 'device.view', 'device.assign'] }));
   await ok(firma.post('/api/api-keys', { name: 'Logo Tiger', permissions: ['product.view', 'product.edit', 'price.edit'] }));
-  await ok(firma.post('/api/tenants/' + t.id, { allow_impersonation: true, impersonation_days: 7 }));
-  return { dealer: d, tenant: t, branch: b };
+  await ok(firma.post('/api/tenants/' + t.id, { allow_impersonation: true, impersonation_days: 7, settings: { approvalPct: 30 } }));
+  // Faz B: kategori, ozel alan, urunler, seviye fiyat, onay bekleyen talep
+  const gida = await ok(firma.post('/api/categories', { name: 'Gıda' }));
+  const ms = await ok(firma.post('/api/categories', { name: 'Meyve Sebze', parentId: gida.id }));
+  await ok(firma.post('/api/product-fields', { key: 'raf_omru', label: 'Raf ömrü (gün)', type: 'number' }));
+  await ok(firma.post('/api/price-lists', { code: 'TOPTAN', name: 'Toptan', type: 'wholesale' }));
+  const prods = [];
+  const sample = [
+    ['DOM-001', 'Domates', 'Manav', ms.id, '24,90', '', 'kg', 1, 'kg', 'Antalya', '2026-12-05', 'K-2611001'],
+    ['SAL-001', 'Salatalık', 'Manav', ms.id, '19,90', '22,90', 'kg', 1, 'kg', 'Mersin', '2026-12-03', ''],
+    ['CAY-001', 'Çaykur Rize Turist Çay 1 kg', 'Kahvaltılık', gida.id, '189,90', '219,90', 'adet', 1, 'kg', 'Rize', null, ''],
+    ['SUT-001', 'Süt 1 L', 'Süt Ürünleri', gida.id, '34,50', '', 'adet', 1, 'lt', 'Türkiye', '2026-12-10', ''],
+    ['YAG-001', 'Ayçiçek Yağı 5 L', 'Kuru Gıda', gida.id, '389,00', '', 'adet', 5, 'lt', 'Türkiye', null, ''],
+  ];
+  for (const s of sample) {
+    prods.push(await ok(firma.post('/api/products', {
+      code: s[0], name: s[1], department: s[2], categoryId: s[3], price: s[4], oldPrice: s[5] || undefined, unit: s[6], unitQty: s[7], unitBase: s[8],
+      origin: s[9], expiryDate: s[10] || undefined, hksTag: s[11] || undefined, brand: s[0].startsWith('CAY') ? 'Çaykur' : undefined, vatRate: 1, customFields: { raf_omru: 7 },
+    })));
+  }
+  await ok(firma.post(`/api/products/${prods[0].id}/prices`, { scope: 'branch', scopeId: b.id, price: '22,90' }));
+  await ok(firma.post(`/api/products/${prods[0].id}/prices`, { scope: 'region', scopeId: r.id, price: '23,90' }));
+  await ok(firma.post('/api/products/' + prods[0].id, { price: '21,90' }));
+  const pm = h.client();
+  await pm.login('fiyat@test.local', 'Fiyat12345');
+  await pm.post('/api/products/' + prods[2].id, { price: '289,90' }); // %50 -> onaya duser
+  return { dealer: d, tenant: t, branch: b, products: prods };
 }
 
 (async () => {
@@ -80,6 +105,39 @@ async function seed(h) {
     ['a41-firma-products', '/products'], ['a42-firma-devices', '/devices'], ['a43-firma-gateways', '/gateways'], ['a44-firma-designs', '/designs'],
   ]);
   await shoot('reyon@test.local', 'Reyon12345', [['a50-reyon-dashboard', '/dashboard'], ['a51-reyon-products', '/products']]);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await shoot('firma@test.local', 'Firma12345', [
+    ['b01-products', '/products'],
+    ['b02-product-general', '/products?id=' + ids.products[0].id, async () => { await wait(800); }],
+    ['b03-product-price', '/products?id=' + ids.products[0].id, async (p) => { await wait(800); await p.click('a[href="#ptPrice"]'); await wait(900); }],
+    ['b04-product-legal', '/products?id=' + ids.products[0].id, async (p) => { await wait(800); await p.click('a[href="#ptLegal"]'); await wait(300); }],
+    ['b05-product-custom', '/products?id=' + ids.products[0].id, async (p) => { await wait(800); await p.click('a[href="#ptCustom"]'); await wait(300); }],
+    ['b06-bulk-price', '/products', async (p) => {
+      await wait(600); await p.click('#selAll'); await wait(200); await p.click('[data-bulk="price"]'); await wait(700);
+      await p.evaluate(() => { const b = Array.from(document.querySelectorAll('.modal.show [data-k]')); b.find((x) => x.dataset.k === 'value').value = '5'; b.find((x) => x.dataset.k === 'rounding').value = '90'; });
+      await p.evaluate(() => document.querySelector('.modal.show [data-prev]').click()); await wait(800);
+    }],
+    ['b07-approvals', '/products', async (p) => { await wait(800); await p.click('#approvalsBtn'); await wait(800); }],
+    ['b08-import-step1', '/products', async (p) => { await wait(500); await p.evaluate(() => document.getElementById('importBtn').click()); await wait(700); }],
+    ['b08b-import-mapping', '/products', async (p) => {
+      const XLSX = require('xlsx');
+      const ws = XLSX.utils.aoa_to_sheet([['StokKodu', 'StokAdi', 'SatisFiyati1', 'Mensei', 'SKT', 'SubeKodu'], ['DOM-001', 'Domates', '25,90', 'Antalya', '06.12.2026', ''], ['SAL-001', 'Salatalık', '0', '', '', ''], ['YENI-9', 'Biber', '39,90', 'Mersin', '', 'ALS']]);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'x');
+      const file = path.join(OUT, 'import-test.xlsx');
+      XLSX.writeFile(wb, file);
+      await wait(500); await p.evaluate(() => document.getElementById('importBtn').click()); await wait(700);
+      const input = await p.$('#iFile'); await input.uploadFile(file); await wait(800);
+      await p.click('#iGo'); await wait(600);
+    }],
+    ['b08c-import-result', '/products', async (p) => {
+      const file = path.join(OUT, 'import-test.xlsx');
+      await wait(500); await p.evaluate(() => document.getElementById('importBtn').click()); await wait(700);
+      const input = await p.$('#iFile'); await input.uploadFile(file); await wait(800);
+      await p.click('#iGo'); await wait(500); await p.click('#iGo'); await wait(1500);
+    }],
+    ['b09-filter-expiring', '/products?filter=expiring', async () => { await wait(600); }],
+    ['b10-categories', '/products', async (p) => { await wait(500); await p.evaluate(() => document.querySelector('[data-open=categories]').click()); await wait(700); }],
+  ], { allow4xx: false });
   // Musteri olarak giris
   await shoot('bayi@test.local', 'Bayi12345', [['a60-impersonate', '/tenants/' + ids.tenant.id, async (p) => {
     await p.evaluate(() => fetch('/api/impersonation/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenantId: Number(location.pathname.split('/')[2]) }) }));
