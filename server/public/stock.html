@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stok</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .qty { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .qty.out { color: var(--bad); } .qty.low { color: var(--warn); } .qty.none { color: var(--muted-fg); font-weight: 400; }
+  .qty-min { font-size: .7rem; color: var(--muted-fg); }
+  .bar-row { display: grid; grid-template-columns: minmax(90px, 28%) 1fr auto; gap: .75rem; align-items: center; font-size: .84rem; padding: .45rem 0; }
+  .bar-row + .bar-row { border-top: 1px dashed var(--border); }
+  .crit-row { display: flex; align-items: center; gap: .75rem; padding: .55rem 1.2rem; border-top: 1px solid var(--border); cursor: pointer; }
+  .crit-row:hover { background: var(--muted); }
+  .crit-row:first-child { border-top: 0; }
+  #stockTable th.br, #stockTable td.br { text-align: right; }
+  .sync-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: .8rem; color: var(--muted-fg); border: 1px solid var(--border); border-radius: .5rem; padding: .3rem .6rem; background: var(--card); }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-3 align-items-center">
+    <div class="col-md">
+      <div class="page-pretitle">Ürün ve fiyat</div>
+      <h2 class="page-title"><i class="ti ti-packages"></i>Stok</h2>
+      <div class="page-subtitle" id="subtitle">Şube bazında stok seviyeleri, kritik ürünler ve hareketler.</div>
+    </div>
+    <div class="col-md-auto">
+      <div class="d-flex flex-wrap gap-2 align-items-center justify-content-md-end">
+        <select class="form-select w-auto" id="tenantSel" hidden></select>
+        <select class="form-select w-auto" id="branchSel" hidden></select>
+        <a class="btn" id="exportBtn"><i class="ti ti-download me-1"></i>CSV</a>
+      </div>
+    </div>
+  </div>
+  <div class="mt-3 d-flex flex-wrap gap-2 align-items-center" id="syncRow" hidden></div>
+  </div></div>
+
+  <div class="page-body"><div class="container-xl">
+    <div class="alert alert-info" id="noStock" hidden>
+      <div class="d-flex gap-3"><i class="ti ti-info-circle fs-2"></i><div>
+        <div class="alert-title">Bu firmada henüz stok bilgisi yok</div>
+        <div class="text-secondary">Stok miktarları ERP bağlantısından (Logo, Mikro, Netsis veya REST), Excel aktarımından ya da API'den gelir. Ürün detayından elle de girilebilir.</div>
+        <div class="mt-2 btn-list"><a href="/integrations" class="btn btn-sm btn-primary" data-can="integration.manage"><i class="ti ti-plug-connected me-1"></i>ERP bağla</a><a href="/products" class="btn btn-sm">Excel ile aktar</a></div>
+      </div></div>
+    </div>
+
+    <div class="row row-deck row-cards" id="kpis"></div>
+
+    <div class="row row-cards mt-1">
+      <div class="col-lg-8">
+        <div class="card">
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex flex-wrap align-items-start gap-2">
+              <div><h3 class="card-title mb-1">Stok hareketi</h3><div class="card-desc">Son 30 gün · satış/çıkış ve giriş (adet)</div></div>
+              <div class="ms-auto chart-legend"><span><i style="background:var(--chart-1)"></i>Çıkış</span><span><i style="background:var(--chart-2)"></i>Giriş</span></div>
+            </div>
+          </div>
+          <div class="card-body pt-2"><div class="chart-box" style="height:250px"><canvas id="moveChart"></canvas></div></div>
+        </div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card">
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Stok durumu</h3><div class="card-desc" id="donutDesc">Ürün × şube</div></div>
+          <div class="card-body pt-2">
+            <div class="chart-box mx-auto" style="height:170px;max-width:220px"><canvas id="statusChart"></canvas><div class="donut-center"><b id="donutPct">-</b><small>yeterli</small></div></div>
+            <div class="d-grid gap-1 mt-3" id="donutLegend"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row row-cards mt-1">
+      <div class="col-lg-6" id="branchCol">
+        <div class="card">
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Şubeler</h3><div class="card-desc">Tükenen / kritik / yeterli ürün sayısı ve stok değeri</div></div>
+          <div class="card-body pt-2" id="branchBars"></div>
+        </div>
+      </div>
+      <div class="col-lg-6" id="critCol">
+        <div class="card">
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex align-items-start"><div><h3 class="card-title mb-1">Kritik ürünler</h3><div class="card-desc">Önce tükenenler, sonra kritik seviyeye en yakın olanlar</div></div>
+              <button class="btn btn-sm ms-auto" onclick="setStatus('problem'); document.getElementById('listCard').scrollIntoView({behavior:'smooth'})">Tümü</button></div>
+          </div>
+          <div class="mt-2 pb-2" id="critList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mt-3" id="listCard">
+      <div class="card-header d-block py-3">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <div class="segmented" id="statusSeg">
+            <button data-st="" class="active">Tümü</button>
+            <button data-st="problem">Sorunlu</button>
+            <button data-st="out">Tükenen</button>
+            <button data-st="low">Kritik</button>
+            <button data-st="ok">Yeterli</button>
+            <button data-st="none">Takipsiz</button>
+          </div>
+          <div class="ms-auto d-flex flex-wrap gap-2">
+            <div class="input-icon" style="min-width:220px"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
+              <input class="form-control" id="q" placeholder="Ürün adı, kod veya barkod" autocomplete="off"></div>
+            <select class="form-select w-auto" id="catSel"><option value="">Tüm kategoriler</option></select>
+            <select class="form-select w-auto" id="sortSel">
+              <option value="status">Önce sorunlular</option><option value="name">Ada göre</option><option value="qty">Stok (azdan çoğa)</option>
+              <option value="qty_desc">Stok (çoktan aza)</option><option value="value">Stok değeri</option><option value="updated">Son hareket</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table table-hover" id="stockTable">
+          <thead id="stockHead"></thead>
+          <tbody id="stockBody"><tr><td colspan="6" class="text-secondary">Yükleniyor...</td></tr></tbody>
+        </table>
+      </div>
+      <div class="card-footer d-flex align-items-center gap-2">
+        <div class="text-secondary small" id="pageInfo">-</div>
+        <div class="ms-auto btn-list"><button class="btn btn-sm" id="prevBtn"><i class="ti ti-chevron-left"></i></button><button class="btn btn-sm" id="nextBtn"><i class="ti ti-chevron-right"></i></button></div>
+      </div>
+    </div>
+  </div></div>
+</div></div>
+
+<div class="modal modal-blur fade" id="detailModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><div class="min-w-0"><h5 class="modal-title" id="dTitle">-</h5><div class="small text-secondary" id="dSub"></div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="row g-3">
+        <div class="col-lg-5">
+          <div class="d-flex align-items-center mb-2"><div class="fw-semibold">Şube stokları</div><div class="ms-auto small text-secondary" id="dTotal"></div></div>
+          <div class="border rounded-3 overflow-hidden">
+            <table class="table table-sm mb-0"><thead><tr><th>Şube</th><th class="text-end">Stok</th><th class="text-end">Kritik</th><th></th></tr></thead><tbody id="dLevels"></tbody></table>
+          </div>
+          <div class="form-hint mt-2" id="dHint">Sayım farkını düzeltmek için miktarı değiştirip kaydedin. ERP bağlantısı açıksa bir sonraki eşitlemede ERP'deki değer yazılır.</div>
+        </div>
+        <div class="col-lg-7">
+          <div class="d-flex align-items-center mb-2"><div class="fw-semibold">Son 30 gün</div><div class="ms-auto chart-legend" id="dLegend"></div></div>
+          <div class="chart-box" style="height:220px"><canvas id="dChart"></canvas></div>
+        </div>
+      </div>
+      <div class="fw-semibold mt-4 mb-2">Hareketler</div>
+      <div class="border rounded-3 overflow-auto" style="max-height:260px">
+        <table class="table table-sm mb-0"><thead><tr><th>Zaman</th><th>Şube</th><th class="text-end">Değişim</th><th class="text-end">Yeni stok</th><th>Kaynak</th></tr></thead><tbody id="dMoves"></tbody></table>
+      </div>
+    </div>
+    <div class="modal-footer"><a class="btn" id="dProductLink" href="#"><i class="ti ti-external-link me-1"></i>Ürün kartı</a><button class="btn btn-primary" data-bs-dismiss="modal">Kapat</button></div>
+  </div></div>
+</div>
+
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+var e = App.escapeHtml, N = App.formatNumber, $ = function (id) { return document.getElementById(id); };
+var me, state = { tenantId: '', branchId: '', status: App.qs('status') || '', q: '', category: '', sort: 'status', offset: 0, limit: 50 };
+var summary = null, branches = [], mode = 'branch';
+var ST = { out: ['bad', 'Tükendi'], low: ['warn', 'Kritik'], ok: ['ok', 'Yeterli'], none: ['', 'Takipsiz'] };
+var SRC = { erp: 'ERP', integration: 'ERP', panel: 'Elle düzeltme', import: 'Excel', api: 'API', demo: 'Demo', sale: 'Satış' };
+function pill(st) { var x = ST[st] || ['', st]; return '<span class="pill ' + x[0] + '"><span class="dot"></span>' + x[1] + '</span>'; }
+function qtyCell(qty, min, st) {
+  if (qty == null) return '<span class="qty none">–</span>';
+  return '<span class="qty ' + st + '">' + N(qty, 2) + '</span>' + (min != null ? '<div class="qty-min">min ' + N(min, 2) + '</div>' : '');
+}
+function params(extra) {
+  var p = new URLSearchParams();
+  if (state.tenantId) p.set('tenantId', state.tenantId);
+  if (state.branchId) p.set('branchId', state.branchId);
+  Object.keys(extra || {}).forEach(function (k) { if (extra[k] !== '' && extra[k] != null) p.set(k, extra[k]); });
+  return p.toString();
+}
+function stat(label, value, icon, foot, tone, st) {
+  return '<div class="col-6 col-lg-3"><div class="card card-sm stat-card' + (st != null ? ' card-link cursor-pointer" onclick="setStatus(\'' + st + '\')' : '') + '"><div class="card-body">' +
+    '<div class="d-flex align-items-center justify-content-between"><div class="stat-label">' + label + '</div><i class="ti ' + icon + ' text-secondary"></i></div>' +
+    '<div class="stat-value mt-2' + (tone ? ' text-' + tone : '') + '">' + value + '</div><div class="stat-foot text-truncate">' + foot + '</div></div></div></div>';
+}
+
+function loadSummary() {
+  return App.apiRequest('GET', '/api/stock/summary?' + params()).then(function (s) {
+    summary = s; mode = s.mode; branches = s.branches;
+    if (!state.tenantId) state.tenantId = String(s.tenantId);
+    // Sube secimi
+    var bs = $('branchSel');
+    if (mode === 'branch' && branches.length > 1) {
+      App.fillSelect(bs, branches, 'Tüm şubeler (' + branches.length + ')', state.branchId);
+      bs.hidden = false;
+    } else bs.hidden = true;
+    var k = s.kpi;
+    $('noStock').hidden = k.tracked > 0;
+    var ok = k.ok, tracked = k.tracked || 0;
+    var unit = mode === 'branch' ? ' ürün × şube' : ' ürün';
+    $('kpis').innerHTML =
+      stat('İzlenen ürün', N(k.products), 'ti-package', N(tracked) + unit + ' satırı' + (k.none ? ' · ' + N(k.none) + ' takipsiz' : ''), '', '') +
+      stat('Tükenen', N(k.out), 'ti-package-off', tracked ? '%' + Math.round(k.out * 100 / tracked) + ' · stok 0 veya altı' : 'stok 0 veya altı', k.out ? 'bad' : '', 'out') +
+      stat('Kritik seviyede', N(k.low), 'ti-alert-triangle', 'kritik stok sınırında veya altında', k.low ? 'warn' : '', 'low') +
+      stat('Stok değeri', App.formatMoney(k.value_retail), 'ti-currency-lira', 'satış fiyatıyla · maliyet ' + App.formatMoney(k.value_cost) + ' · ' + N(k.units) + ' birim', '', null);
+
+    // Hareket grafigi
+    App.chart('moveChart', function (col) {
+      return { type: 'bar', data: { labels: s.movement.map(function (x) { return App.dayLabel(x.day); }), datasets: [
+        { label: 'Çıkış', data: s.movement.map(function (x) { return x.outflow; }), backgroundColor: col.c1 },
+        { label: 'Giriş', data: s.movement.map(function (x) { return x.inflow; }), backgroundColor: col.c2 }
+      ] }, options: { scales: App.chartAxes(col), datasets: { bar: { maxBarThickness: 14, categoryPercentage: .7 } } } };
+    });
+    // Durum halkasi
+    $('donutPct').textContent = tracked ? '%' + Math.round(ok * 100 / tracked) : '-';
+    $('donutDesc').textContent = N(tracked) + unit + ' satırı';
+    var parts = [['out', k.out, 'bad', 'Tükendi'], ['low', k.low, 'warn', 'Kritik'], ['ok', k.ok, 'ok', 'Yeterli'], ['none', k.none, 'muted-fg', 'Takipsiz']];
+    App.chart('statusChart', function (col) {
+      return { type: 'doughnut', data: { labels: parts.map(function (p) { return p[3]; }), datasets: [{ data: parts.map(function (p) { return p[1]; }),
+        backgroundColor: [col.bad, col.warn, col.ok, App.alpha(col.muted, .35)] }] }, options: { cutout: '72%' } };
+    });
+    $('donutLegend').innerHTML = parts.map(function (p) {
+      return '<a href="#" class="d-flex align-items-center justify-content-between small text-reset text-decoration-none" onclick="setStatus(\'' + p[0] + '\');return false"><span class="d-inline-flex align-items-center gap-2"><i style="width:.6rem;height:.6rem;border-radius:2px;display:inline-block;background:var(--' + p[2] + ')"></i>' + p[3] + '</span><b class="tabular">' + N(p[1]) + '</b></a>';
+    }).join('');
+
+    // Subeler
+    $('branchCol').hidden = !(s.byBranch && s.byBranch.length > 1);
+    $('critCol').className = s.byBranch && s.byBranch.length > 1 ? 'col-lg-6' : 'col-12';
+    var maxV = Math.max.apply(null, (s.byBranch || []).map(function (b) { return b.value; }).concat([1]));
+    $('branchBars').innerHTML = (s.byBranch || []).map(function (b) {
+      var t = b.out + b.low + b.ok || 1;
+      return '<div class="bar-row"><a href="#" class="text-reset fw-medium text-truncate" onclick="pickBranch(' + b.id + ');return false">' + e(b.name) + '</a>' +
+        '<div><div class="meter" title="Tükenen ' + b.out + ' · kritik ' + b.low + ' · yeterli ' + b.ok + '"><i style="width:' + (b.out * 100 / t) + '%;background:var(--bad)"></i><i style="width:' + (b.low * 100 / t) + '%;background:var(--warn)"></i><i style="width:' + (b.ok * 100 / t) + '%;background:var(--ok)"></i></div>' +
+        '<div class="small text-secondary mt-1"><span class="text-bad">' + b.out + ' tükendi</span> · <span class="text-warn">' + b.low + ' kritik</span> · ' + b.ok + ' yeterli</div></div>' +
+        '<div class="text-end"><div class="fw-semibold tabular">' + App.formatMoney(b.value) + '</div><div class="meter mt-1" style="height:.3rem;width:80px;margin-left:auto"><i style="width:' + (b.value * 100 / maxV) + '%;background:var(--chart-1)"></i></div></div></div>';
+    }).join('');
+    // Kritik liste
+    $('critList').innerHTML = s.critical.length ? s.critical.map(function (c) {
+      return '<div class="crit-row" onclick="openDetail(' + c.id + ')"><div class="min-w-0 flex-fill"><div class="fw-medium text-truncate">' + e(c.name) + '</div>' +
+        '<div class="small text-secondary text-truncate"><span class="mono">' + e(c.code) + '</span>' + (c.branch_name ? ' · ' + e(c.branch_name) : '') + '</div></div>' +
+        '<div class="text-end">' + qtyCell(c.qty, c.min, c.st) + '</div>' + pill(c.st) + '</div>';
+    }).join('') : '<div class="empty py-4"><div class="empty-icon"><i class="ti ti-mood-happy"></i></div><p class="empty-title">Kritik ürün yok</p><p class="empty-subtitle small">Tüm ürünler yeterli seviyede.</p></div>';
+
+    // ERP esitleme bilgisi
+    var sr = $('syncRow');
+    if (s.sync) {
+      var RS = { success: ['ok', 'Başarılı'], partial: ['warn', 'Kısmi'], failed: ['bad', 'Hata'] }, x = RS[s.sync.last_status] || ['', 'Bekliyor'];
+      sr.innerHTML = '<span class="sync-chip"><i class="ti ti-plug-connected"></i><a class="text-reset fw-medium" href="/integrations/' + s.sync.id + '">' + e(s.sync.name) + '</a>' +
+        '<span>· son eşitleme ' + (s.sync.last_run_at ? App.formatRelative(s.sync.last_run_at) : 'yok') + '</span>' + pill2(x) +
+        (s.sync.next_run_at ? '<span>· sonraki ' + App.formatUntil(s.sync.next_run_at) + '</span>' : '') + '</span>' +
+        (me.can['integration.manage'] ? '<button class="btn btn-sm" id="syncNow"' + (s.sync.running ? ' disabled' : '') + '><i class="ti ti-refresh me-1"></i>' + (s.sync.running ? 'Eşitleniyor...' : 'Şimdi eşitle') + '</button>' : '');
+      sr.hidden = false;
+      var b = $('syncNow');
+      if (b) b.onclick = function () {
+        App.setBusy(b, true);
+        App.apiRequest('POST', '/api/integrations/' + s.sync.id + '/run', {}).then(function (r) {
+          var st = r.stats || {};
+          App.toast('Eşitleme bitti: ' + (st.stockChanged || 0) + ' stok, ' + (st.pricesChanged || 0) + ' fiyat değişti' + (r.batchId ? ', etiketler kuyruğa alındı' : '') + '.', r.status === 'failed' ? 'danger' : 'success');
+          reloadAll();
+        }).catch(function (err) { App.toast(err.message, 'danger'); }).then(function () { App.setBusy(b, false); });
+      };
+    } else sr.hidden = true;
+    return s;
+  });
+}
+function pill2(x) { return '<span class="pill ' + x[0] + '"><span class="dot"></span>' + x[1] + '</span>'; }
+
+function loadList() {
+  var url = '/api/stock?' + params({ q: state.q, status: state.status, category: state.category, sort: state.sort, limit: state.limit, offset: state.offset });
+  return App.apiRequest('GET', url).then(function (r) {
+    var cat = $('catSel'), cv = cat.value;
+    cat.innerHTML = '<option value="">Tüm kategoriler</option>' + r.categories.map(function (c) { return '<option>' + e(c) + '</option>'; }).join('');
+    cat.value = cv;
+    var showBr = r.mode === 'branch' && r.branches.length > 1 && r.branches.length <= 6;
+    var cols = 5 + (showBr ? r.branches.length : 0);
+    $('stockHead').innerHTML = '<tr><th>Ürün</th><th>Kategori</th>' + (showBr ? r.branches.map(function (b) { return '<th class="br">' + e(b.name) + '</th>'; }).join('') : '') +
+      '<th class="br">' + (r.mode === 'branch' && r.branches.length > 1 ? 'Toplam' : 'Stok') + '</th><th>Durum</th><th>Son hareket</th></tr>';
+    $('stockBody').innerHTML = r.items.length ? r.items.map(function (p) {
+      var single = r.mode === 'branch' && r.branches.length === 1 ? p.branches[0] : null;
+      return '<tr class="cursor-pointer" onclick="openDetail(' + p.id + ')"><td style="max-width:320px"><div class="fw-medium text-truncate">' + e(p.name) + '</div>' +
+        '<div class="small text-secondary text-truncate"><span class="mono">' + e(p.code) + '</span>' + (p.barcode ? ' · ' + e(p.barcode) : '') + '</div></td>' +
+        '<td class="text-secondary">' + e(p.category || '-') + '</td>' +
+        (showBr ? p.branches.map(function (b) { return '<td class="br">' + qtyCell(b.qty, b.min, b.status) + '</td>'; }).join('') : '') +
+        '<td class="br">' + (single ? qtyCell(single.qty, single.min, single.status) : qtyCell(p.total, showBr ? null : p.min, p.status === 'none' ? 'none' : '')) + (p.unit ? '<div class="qty-min">' + e(p.unit) + '</div>' : '') + '</td>' +
+        '<td>' + pill(p.status) + '</td><td class="text-secondary small text-nowrap">' + (p.last_move ? App.formatRelative(p.last_move) : '-') + '</td></tr>';
+    }).join('') : App.emptyRow(cols, state.q || state.status || state.category ? 'Filtreye uyan ürün yok' : 'Ürün yok', 'ti-packages');
+    var from = r.total ? state.offset + 1 : 0, to = state.offset + r.items.length;
+    $('pageInfo').textContent = from + '–' + to + ' / ' + N(r.total) + ' ürün';
+    $('prevBtn').disabled = state.offset === 0;
+    $('nextBtn').disabled = to >= r.total;
+  }).catch(function (err) { $('stockBody').innerHTML = App.emptyRow(6, err.message, 'ti-alert-triangle'); });
+}
+
+function setStatus(st, noLoad) {
+  state.status = st; state.offset = 0;
+  document.querySelectorAll('#statusSeg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-st') === st); });
+  if (!noLoad) loadList();
+}
+function pickBranch(id) { state.branchId = String(id); $('branchSel').value = state.branchId; state.offset = 0; reloadAll(); }
+function reloadAll() { return loadSummary().then(loadList); }
+
+// ---- Urun detayi ----
+var detail = null;
+function openDetail(id) {
+  App.apiRequest('GET', '/api/stock/products/' + id + '?' + params()).then(function (d) {
+    detail = d;
+    var p = d.product;
+    $('dTitle').textContent = p.name;
+    $('dSub').innerHTML = '<span class="mono">' + e(p.code) + '</span>' + (p.barcode ? ' · ' + e(p.barcode) : '') + (p.category ? ' · ' + e(p.category) : '') +
+      ' · ' + (p.price != null ? Number(p.price).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺' : '-') + (p.source_system ? ' · kaynak: ' + e(p.source_system) : '');
+    $('dProductLink').href = '/products?id=' + p.id;
+    var canEdit = me.can['product.edit'];
+    var rows = d.mode === 'branch' ? d.levels : [{ branch_id: '', name: 'Ürün toplamı', qty: p.stock_qty, min: p.min_stock, status: p.status }];
+    $('dTotal').textContent = d.mode === 'branch' ? 'Toplam ' + N(p.stock_qty, 2) + ' ' + (p.unit || '') : '';
+    $('dLevels').innerHTML = rows.map(function (l) {
+      if (!canEdit) return '<tr><td>' + e(l.name) + '</td><td class="text-end">' + qtyCell(l.qty, null, l.status) + '</td><td class="text-end text-secondary">' + (l.min == null ? '-' : N(l.min, 2)) + '</td><td>' + pill(l.status) + '</td></tr>';
+      return '<tr><td class="align-middle">' + e(l.name) + '<div>' + pill(l.status) + '</div></td>' +
+        '<td class="text-end"><input class="form-control form-control-sm text-end ms-auto" style="width:90px" data-q="' + l.branch_id + '" value="' + (l.qty == null ? '' : l.qty) + '"></td>' +
+        '<td class="text-end"><input class="form-control form-control-sm text-end ms-auto" style="width:80px" data-m="' + l.branch_id + '" value="' + (l.min == null ? '' : l.min) + '" placeholder="-"></td>' +
+        '<td class="text-end"><button class="btn btn-sm" onclick="saveLevel(this,\'' + l.branch_id + '\')" title="Kaydet"><i class="ti ti-check"></i></button></td></tr>';
+    }).join('');
+    $('dHint').hidden = !canEdit;
+    $('dMoves').innerHTML = d.moves.length ? d.moves.map(function (m) {
+      var cls = m.delta > 0 ? 'text-ok' : m.delta < 0 ? 'text-bad' : 'text-secondary';
+      return '<tr><td class="text-nowrap text-secondary">' + App.formatDate(m.created_at) + '</td><td>' + e(m.branch_name || '-') + '</td>' +
+        '<td class="text-end tabular ' + cls + '">' + (m.delta == null ? '-' : (m.delta > 0 ? '+' : '') + N(m.delta, 2)) + '</td><td class="text-end tabular">' + (m.qty == null ? '-' : N(m.qty, 2)) + '</td>' +
+        '<td>' + (m.integration_id ? '<a href="/integrations/' + m.integration_id + '">ERP</a>' : e(SRC[m.source] || m.source || '-')) + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="text-secondary">Hareket yok.</td></tr>';
+    App.showModal('detailModal');
+    setTimeout(function () { drawDetailChart(d); }, 180);
+  }).catch(function (err) { App.toast(err.message, 'danger'); });
+}
+function drawDetailChart(d) {
+  var days = App.lastDays(30);
+  var groups = {};
+  d.series.forEach(function (s) { var k = s.branch_id || 0; (groups[k] = groups[k] || {})[s.day] = s.qty; });
+  var names = {};
+  d.levels.forEach(function (l) { names[l.branch_id] = l.name; });
+  var keys = Object.keys(groups);
+  var palette = ['c1', 'c2', 'c3', 'c5', 'c6', 'c4'];
+  $('dLegend').innerHTML = keys.map(function (k, i) { return '<span><i style="background:var(--chart-' + (['1', '2', '3', '5', '6', '4'][i % 6]) + ')"></i>' + e(names[k] || 'Toplam') + '</span>'; }).join('');
+  App.chart('dChart', function (col) {
+    return { type: 'line', data: { labels: days.map(App.dayLabel), datasets: keys.map(function (k, i) {
+      var lastV = null;
+      // Ilk kayittan once bos, sonra son bilinen deger ile doldur
+      var data = days.map(function (day) { if (groups[k][day] != null) lastV = groups[k][day]; return lastV; });
+      var c = col[palette[i % palette.length]];
+      return { label: names[k] || 'Toplam', data: data, borderColor: c, backgroundColor: App.alpha(c, .08), fill: keys.length === 1, stepped: 'before', spanGaps: true };
+    }) }, options: { scales: App.chartAxes(col) } };
+  });
+}
+function saveLevel(btn, branchId) {
+  var q = document.querySelector('[data-q="' + branchId + '"]').value.trim();
+  var m = document.querySelector('[data-m="' + branchId + '"]').value.trim();
+  App.setBusy(btn, true);
+  App.apiRequest('POST', '/api/stock/products/' + detail.product.id + '?' + (function () {
+    var p = new URLSearchParams(); if (state.tenantId) p.set('tenantId', state.tenantId); if (branchId) p.set('branchId', branchId); return p.toString();
+  })(), { qty: q, minStock: m }).then(function (r) {
+    App.toast('Stok kaydedildi: ' + (r.old == null ? '-' : N(r.old, 2)) + ' → ' + (r.qty == null ? '-' : N(r.qty, 2)), 'success');
+    openDetail(detail.product.id);
+    reloadAll();
+  }).catch(function (err) { App.toast(err.message, 'danger'); }).then(function () { App.setBusy(btn, false); });
+}
+
+// ---- CSV ----
+$('exportBtn').onclick = function () {
+  App.apiRequest('GET', '/api/stock?' + params({ q: state.q, status: state.status, category: state.category, sort: state.sort, limit: 500 })).then(function (r) {
+    var head = ['Kod', 'Barkod', 'Ürün', 'Kategori'].concat(r.mode === 'branch' ? r.branches.map(function (b) { return b.name; }) : []).concat(['Toplam', 'Durum']);
+    var lines = [head].concat(r.items.map(function (p) {
+      return [p.code, p.barcode || '', p.name, p.category || ''].concat(r.mode === 'branch' ? p.branches.map(function (b) { return b.qty == null ? '' : b.qty; }) : [])
+        .concat([p.total == null ? '' : p.total, ST[p.status][1]]);
+    }));
+    var csv = '﻿' + lines.map(function (l) { return l.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'stok-' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+  });
+};
+
+// ---- Olaylar ----
+document.querySelectorAll('#statusSeg button').forEach(function (b) { b.onclick = function () { setStatus(b.getAttribute('data-st')); }; });
+var qT;
+$('q').oninput = function () { clearTimeout(qT); qT = setTimeout(function () { state.q = $('q').value.trim(); state.offset = 0; loadList(); }, 250); };
+$('catSel').onchange = function () { state.category = this.value; state.offset = 0; loadList(); };
+$('sortSel').onchange = function () { state.sort = this.value; state.offset = 0; loadList(); };
+$('branchSel').onchange = function () { state.branchId = this.value; state.offset = 0; reloadAll(); };
+$('tenantSel').onchange = function () {
+  state.tenantId = this.value; state.branchId = ''; state.offset = 0;
+  try { localStorage.setItem('stock-tenant', state.tenantId); } catch (x) {}
+  reloadAll();
+};
+$('prevBtn').onclick = function () { state.offset = Math.max(0, state.offset - state.limit); loadList(); };
+$('nextBtn').onclick = function () { state.offset += state.limit; loadList(); };
+
+App.meReady.then(function (m) {
+  me = m;
+  setStatus(state.status, true);
+  if (me.tenantId) return reloadAll();
+  // Merkez / bayi: firma secimi
+  return App.apiRequest('GET', '/api/tenants').then(function (t) {
+    var list = (t.items || t).map(function (x) { return { id: x.id, name: x.name }; });
+    if (!list.length) { $('stockBody').innerHTML = App.emptyRow(6, 'Henüz firma yok', 'ti-building'); return; }
+    var saved = null;
+    try { saved = localStorage.getItem('stock-tenant'); } catch (x) {}
+    state.tenantId = list.some(function (x) { return String(x.id) === saved; }) ? saved : String(list[0].id);
+    App.fillSelect('tenantSel', list, null, state.tenantId);
+    $('tenantSel').hidden = list.length < 2;
+    return reloadAll();
+  });
+}).catch(function (err) { App.toast(err.message, 'danger'); });
+</script>
+</body>
+</html>

@@ -59,6 +59,7 @@ app.use('/vendor/xlsx', vendor('xlsx/dist'));
 app.use('/vendor/html5-qrcode', vendor('html5-qrcode'));
 app.use('/vendor/inter', vendor('@fontsource-variable/inter'));
 app.use('/vendor/jszip', vendor('jszip/dist'));
+app.use('/vendor/chartjs', vendor('chart.js/dist'));
 
 // Tasarim fontlari (TTF): tarayici ve sunucu cizimi ayni dosyalari kullanir.
 const FONT_ROUTES = require('./render').fontRoutes();
@@ -116,6 +117,9 @@ app.get('/settings', auth.requirePage('settings.manage'), page('settings.html'))
 app.get('/firmware', auth.requirePage('firmware.manage'), page('firmware.html'));
 app.get('/rma', auth.requirePage('device.view'), page('rma.html'));
 app.get('/branches/:id/floorplan', auth.requirePage('device.view'), page('floorplan.html'));
+app.get('/stock', auth.requirePage('product.view'), page('stock.html'));
+app.get('/integrations', auth.requirePage('integration.view'), page('integrations.html'));
+app.get('/integrations/:id', auth.requirePage('integration.view'), page('integration.html'));
 
 // ---- API ----
 app.use('/api', session.api);
@@ -132,6 +136,8 @@ app.use('/api', require('./routes/products').api);
 app.use('/api', require('./routes/reports').api);
 app.use('/api', require('./routes/admin').api);
 app.use('/api', require('./routes/firmware').api);
+app.use('/api', require('./routes/integrations').api);
+app.use('/api', require('./routes/stock').api);
 app.use('/api', (req, res) => res.status(404).type('text').send('HATA: Bulunamadi.'));
 
 // HttpError -> kendi durum kodu ve metni; digerleri 500 (ayrinti loglara).
@@ -155,16 +161,21 @@ async function start() {
   notify.start();
   require('./fx').start();
   require('./firmware').start();
+  await require('./integrations').start();
   // Denetim kaydi saklama suresi: gunde bir kez eski kayitlari sil.
   setInterval(async () => {
     try { await audit.purge(await settings.get('audit_retention_days')); } catch (e) { console.error('[audit]', e.message); }
   }, 24 * 60 * 60 * 1000).unref();
   server.listen(PORT, () => {
     console.log(`Sunucu ${PORT} portunda calisiyor (gateway WebSocket: /ws/gateway)`);
+    // Demo kuruluysa sanal gateway'ler kendi WebSocket ucumuza baglanir.
+    require('./integrations/demogw').start(PORT).catch((e) => console.error('[demo]', e.message));
   });
 
   const shutdown = () => {
     queue.stop();
+    require('./integrations').stop();
+    require('./integrations/demogw').stop();
     server.close();
     db.close().finally(() => process.exit(0));
   };

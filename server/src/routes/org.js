@@ -313,7 +313,9 @@ function tenantFields(body, current = {}) {
 api.post('/tenants', auth.requireApi('tenant.create'), async (req, res) => {
   const u = req.user;
   if (u.tenant_id) fail(403, 'Firma kullanicisi yeni firma acamaz.');
-  const dealerId = isCentral(u) ? optionalId(req.body.dealerId, 'Bayi') : u.dealer_id;
+  let dealerId = isCentral(u) ? optionalId(req.body.dealerId, 'Bayi') : u.dealer_id;
+  // Bayi modu kapaliyken firma varsayilan (merkez) bayiye acilir.
+  if (!dealerId && isCentral(u) && !(await require('../dealers').dealerMode())) dealerId = await require('../dealers').defaultDealerId();
   if (!dealerId) fail(400, 'Bayi secilmeli.');
   const dealer = await db.one('SELECT id, name FROM dealers WHERE id = $1', [dealerId]);
   if (!dealer) fail(404, 'Bayi bulunamadi.');

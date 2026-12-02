@@ -128,7 +128,63 @@ api.get('/dashboard', auth.requireApi(), async (req, res) => {
     aParams,
   );
 
-  res.json({ counts, gatewaysByStatus: byStatus, statusLabels: hub.STATUS_LABELS, sends24h: sends, problemGateways: problems.slice(0, 20) });
+  // Son 14 gun etiket guncellemeleri (grafik)
+  const jParams = [];
+  const daily = await db.many(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            count(j.id) FILTER (WHERE j.status = 'success')::int AS success,
+            count(j.id) FILTER (WHERE j.status = 'unreachable')::int AS unreachable,
+            count(j.id) FILTER (WHERE j.status = 'failed')::int AS failed
+       FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') AS d(day)
+       LEFT JOIN update_jobs j ON date_trunc('day', j.finished_at) = d.day AND ${scopeSql(user, 'j', jParams)}
+      GROUP BY d.day ORDER BY d.day`,
+    jParams,
+  );
+  // Etiket sagligi: pil, baglanti, son guncelleme
+  const hParams = [];
+  const health = await db.one(
+    `SELECT count(*) FILTER (WHERE dv.battery_pct IS NOT NULL AND dv.battery_pct < 20)::int AS low_battery,
+            count(*) FILTER (WHERE dv.link_quality IS NOT NULL AND dv.link_quality < 40)::int AS weak_link,
+            count(*) FILTER (WHERE dv.last_update_ok = true)::int AS last_ok,
+            count(*) FILTER (WHERE dv.last_update_ok = false)::int AS last_failed,
+            count(*) FILTER (WHERE dv.last_update_ok IS NULL)::int AS never,
+            round(avg(dv.battery_pct))::int AS avg_battery, round(avg(dv.link_quality))::int AS avg_link
+       FROM devices dv WHERE ${scopeSql(user, 'dv', hParams)}`,
+    hParams,
+  );
+  // Stok uyarilari (sube stogu; sube stogu olmayan urunlerde urun toplami)
+  const sParams = [];
+  let sBranch = '';
+  const allowed = allowedBranches(user);
+  if (allowed) { sParams.push(allowed); sBranch = ` AND pp.scope_id = ANY($${sParams.length}::bigint[])`; }
+  const sScope = scopeSql(user, 'p', sParams, { noBranch: true });
+  const stock = await db.one(
+    `WITH s AS (
+       SELECT pp.stock_qty AS q, COALESCE(pp.min_stock, p.min_stock) AS m FROM product_prices pp JOIN products p ON p.id = pp.product_id
+        WHERE pp.scope = 'branch' AND pp.list_code IS NULL AND pp.stock_qty IS NOT NULL AND p.status = 'active' AND ${sScope}${sBranch}
+       UNION ALL
+       SELECT p.stock_qty, p.min_stock FROM products p
+        WHERE p.stock_qty IS NOT NULL AND p.status = 'active' AND ${sScope}
+          AND NOT EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.scope = 'branch' AND x.stock_qty IS NOT NULL))
+     SELECT count(*)::int AS tracked, count(*) FILTER (WHERE q <= 0)::int AS out,
+            count(*) FILTER (WHERE q > 0 AND m IS NOT NULL AND q <= m)::int AS low FROM s`,
+    sParams,
+  );
+  // Son ERP calismalari
+  const rParams = [];
+  let rScope = 'TRUE';
+  if (user.tenant_id) { rParams.push(user.tenant_id); rScope = `r.tenant_id = $1`; } else if (!isCentral(user)) { rParams.push(user.dealer_id); rScope = `t.dealer_id = $1`; }
+  const runs = await db.many(
+    `SELECT r.id, r.integration_id, r.status, r.trigger, r.started_at, r.finished_at, r.message, r.stats, i.name, i.type, t.name AS tenant_name
+       FROM integration_runs r JOIN integrations i ON i.id = r.integration_id JOIN tenants t ON t.id = r.tenant_id
+      WHERE ${rScope} ORDER BY r.id DESC LIMIT 5`,
+    rParams,
+  );
+
+  res.json({
+    counts, gatewaysByStatus: byStatus, statusLabels: hub.STATUS_LABELS, sends24h: sends, problemGateways: problems.slice(0, 20),
+    daily, health, stock, runs,
+  });
 });
 
 module.exports = { api };

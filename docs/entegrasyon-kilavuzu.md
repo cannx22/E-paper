@@ -137,11 +137,15 @@ kodu değişse bile ürün doğru eşleşir. `sourceSystem` değerini her istekt
 | `active` | Satışta mı | `true` / `false` |
 | `status` | `active`, `sale_closed` (satışa kapalı), `removed` (raftan kalktı) | `"sale_closed"` |
 | `currency` | `TRY`, `USD`, `EUR`, `GBP` (yoksa firmanın para birimi) | `"TRY"` |
-| `branchCode` | Şubeye özel fiyat. Şubenin kodu, ERP kodu veya adı. | `"D02"` |
+| `branchCode` | Şube satırı: fiyat ve stok o şubeye yazılır. Şubenin kodu, ERP kodu veya adı. | `"D02"` |
 | `customFields` | Firmanın tanımladığı özel alanlar | `{ "raf_omru": 7 }` |
 
 Gönderilmeyen alan **değiştirilmez**. Örneğin yalnızca `code` ve `price` gönderilirse ürün adı
 olduğu gibi kalır.
+
+**Şube stoğu:** `branchCode` verilen satırdaki `stockQty` ve `minStock` o şubenin stoğuna
+yazılır; ürünün toplam stoğu şubelerin toplamı olur ve **Stok** ekranında şube bazında görünür.
+Şubesiz satırdaki `stockQty` ürün toplamıdır (şube stoğu olmayan firmalar için).
 
 **Şube fiyatı:** `branchCode` verilen satırda fiyat yalnızca o şubeye yazılır. Aynı ürün için
 genel fiyat ayrı bir satırda (`branchCode` olmadan) gönderilir. Şubenin ERP kodu panelde
@@ -297,9 +301,32 @@ kodunu girin.
 **Paneldeki ürün listesini nasıl okurum?** `GET /api/products?q=DOM-001` (arama) veya
 "Ürün listesini dışa aktarma" izniyle `GET /api/products-export?format=csv|json`.
 
-## 9. Yakında (Faz G)
+## 9. Panelden ERP bağlayıcısı (betik gerekmeden)
 
-- Panelden ayarlanan hazır Logo / Mikro / Netsis bağlayıcısı (betik gerekmeyecek)
-- Zamanlanmış otomatik çekme, eşitleme geçmişi ve hata ekranı, mutabakat raporu
+**Entegrasyon → ERP Bağlantıları → Yeni bağlantı** ile sunucu veriyi ERP'den kendisi çeker:
+
+| Tür | Kaynak | Hazır sütun eşlemesi (kod · fiyat · şube · stok · kritik) |
+|---|---|---|
+| Logo Tiger / Go | Logo Objects REST veya `LG_xxx_ITEMS` + `STINVTOT` okuyan yerel köprü | `CODE` · `PRICE` · `INVENNO` · `ONHAND` · `MINLEVEL` |
+| Mikro | Mikro API veya `STOKLAR` + depo miktarları | `sto_kod` · `sfiyat_fiyati` · `dep_no` · `miktar` · `sto_min_stok` |
+| Netsis | NetOpenX REST veya `TBLSTSABIT` + depo bakiyeleri | `STOK_KODU` · `SATIS_FIAT1` · `DEPO_KODU` · `BAKIYE` · `ASGARI_STOK` |
+| Genel REST / JSON | JSON dizi dönen herhangi bir adres | `code` · `price` · `branch` · `stock` · `minStock` |
+| API ile gönderim (push) | ERP betiği `PUT /api/products/bulk` çağırır (4. bölüm) | — |
+
+- Adres JSON dizi veya içinde dizi olan bir nesne döndürmelidir; dizinin yolu *Kayıt yolu*
+  alanına yazılır (`data.items`). Kimlik başlığı (`Authorization: Bearer ...`) şifreli saklanır.
+- Aynı ürün için şube başına bir satır gelebilir (ambar/depo sütunu dolu). Şubesiz satır firma
+  fiyatıdır; yoksa şubelerde en sık görülen fiyat firma fiyatı kabul edilir, farklı olan şubelere
+  şube fiyatı yazılır.
+- Sayılar `1.234,56`, `1234.56` veya sayı olarak gelebilir.
+- **Test** düğmesi veriyi çeker, hiçbir şey yazmaz; eşleşmeyen ambarları gösterir.
+- Zamanlama 1 dakika ile 7 gün arasıdır. Her çalışma değişiklik listesiyle saklanır; fiyatı
+  değişen etiketler (*Değişen etiketleri gönder* açıksa) otomatik kuyruğa alınır.
+- *push* türü bağlantı oluşturulursa API anahtarıyla yapılan her `PUT /api/products/bulk`
+  çağrısı o bağlantının çalışma geçmişine yazılır.
+
+## 10. Yakında
+
 - Webhook: etiket güncellendi / hata verdi olaylarının ERP'ye bildirilmesi
 - Sürümlü API (`/api/v1`) ve OpenAPI belgesi
+- Mutabakat raporu (ERP ↔ panel fiyat farkları)

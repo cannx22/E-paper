@@ -23,6 +23,10 @@
           <div class="mb-4"><label class="form-label">Firma / Panel adı</label><input class="form-control" name="company_name" maxlength="80" required>
             <div class="form-hint">Sol menüde ve sekme başlığında görünür.</div></div>
 
+          <h3 class="card-title">Organizasyon</h3>
+          <label class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" name="dealer_mode"><span class="form-check-label">Bayi katmanını kullan</span></label>
+          <div class="form-hint mb-4">Kapalıyken yapı <b>Merkez → Firma → Şube</b> olur: menüde Bayiler görünmez, yeni firmalar otomatik olarak merkeze bağlanır. Ürünü bayiler üzerinden satıyorsanız açın; mevcut bayi kayıtları silinmez.</div>
+
           <h3 class="card-title">Cihaz Kaydı</h3>
           <label class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" name="inventory_required"><span class="form-check-label">Seri no havuzu zorunlu</span></label>
           <div class="form-hint mb-4">Açıkken bayiler yalnızca <a href="/inventory">Seri No Havuzu</a>'nda bulunan (ve kendilerine ya da kimseye tahsis edilmemiş) seri numaralarını cihaz olarak ekleyebilir. Yanlış yazılan veya başkasına ait numaraların eklenmesini önler.</div>
@@ -53,6 +57,11 @@
         </div>
         <div class="card-footer text-end"><button class="btn btn-primary" type="submit">Kaydet</button></div>
       </form>
+
+      <div class="card mt-3" id="demoCard">
+        <div class="card-header"><div><h3 class="card-title">Demo ortamı</h3><div class="card-subtitle">Müşteriye göstermek veya denemek için hazır firma, şubeler, ürünler, stok ve sanal gateway'ler.</div></div></div>
+        <div class="card-body" id="demoBody"><div class="skeleton-line"></div></div>
+      </div>
 
       <div class="card mt-3">
         <div class="card-header"><div><h3 class="card-title">Ekran Modelleri</h3><div class="card-subtitle">Etiket panel boyutları. Tasarımlar ve cihazlar bu modellere bağlanır.</div></div>
@@ -139,6 +148,46 @@ document.getElementById('modelBody').addEventListener('click', function(ev){
   if (b) modelDialog(models.find(function(m){ return String(m.id) === b.dataset.edit; }));
 });
 App.meReady.then(loadModels);
+
+// ---- Demo ----
+function loadDemo(){
+  App.apiRequest('GET', '/api/demo').then(function(r){
+    var d = r.installed, box = document.getElementById('demoBody');
+    if (!d) {
+      box.innerHTML = '<div class="row g-3 align-items-center"><div class="col-md">' +
+        '<ul class="small text-secondary mb-0 ps-3"><li><b>Demo Market A.Ş.</b>: 3 bölge, 3 şube (Kadıköy, Beşiktaş, Çankaya), reyonlar</li>' +
+        '<li>60 market ürünü, şube bazında fiyat ve stok, 30 günlük stok geçmişi</li>' +
+        '<li>Demo ERP bağlantısı (10 dakikada bir satış, mal kabul ve fiyat değişimi üretir)</li>' +
+        '<li>3 sanal gateway, 54 etiket; etiket gönderimleri gerçekten kuyruktan geçer</li>' +
+        '<li>Firma yöneticisi ve Kadıköy şube kullanıcısı</li></ul></div>' +
+        '<div class="col-md-auto"><button class="btn btn-primary" id="demoInstall"><i class="ti ti-sparkles me-1"></i>Demo kur</button></div></div>';
+      document.getElementById('demoInstall').onclick = function(){
+        var b = this; App.setBusy(b, true);
+        App.apiRequest('POST', '/api/demo', {}).then(function(res){
+          App.dialog({ title: 'Demo kuruldu', okText: 'Tamam', html:
+            '<p>Demo firma hazır. Giriş bilgileri <b>yalnızca şimdi</b> gösterilir:</p><div class="border rounded-3 overflow-hidden"><table class="table table-sm mb-0">' +
+            res.users.map(function(u){ return '<tr><td class="text-secondary">' + e(u.label) + '</td><td class="mono">' + e(u.email) + '</td><td class="mono">' + e(u.password) + '</td></tr>'; }).join('') +
+            '</table></div><div class="form-hint mt-2">İlk etiket gönderimi kuyruğa alındı; sanal gateway\'ler birkaç saniye içinde bağlanır.</div>',
+            onOk: function(){ return true; } }).then(function(){ location.href = '/stock'; });
+          loadDemo();
+        }).catch(function(err){ App.toast(err.message, 'danger'); App.setBusy(b, false); });
+      };
+    } else {
+      box.innerHTML = '<div class="d-flex flex-wrap gap-3 align-items-center"><span class="pill ok"><span class="dot"></span>Kurulu</span>' +
+        '<div class="min-w-0"><div class="fw-medium">' + e(d.tenantName) + '</div><div class="small text-secondary">' + (d.gateways || []).length + ' sanal gateway · Demo ERP</div></div>' +
+        '<div class="ms-auto btn-list"><a class="btn" href="/tenants/' + d.tenantId + '">Firma</a><a class="btn" href="/stock">Stok</a>' +
+        (d.integrationId ? '<a class="btn" href="/integrations/' + d.integrationId + '">Demo ERP</a>' : '') +
+        '<button class="btn btn-ghost-danger text-danger" id="demoRemove"><i class="ti ti-trash me-1"></i>Kaldır</button></div></div>';
+      document.getElementById('demoRemove').onclick = function(){
+        App.confirm('Demo firma; şubeleri, ürünleri, etiketleri, sanal gateway\'leri ve kullanıcılarıyla birlikte silinir.', { title: 'Demo kaldırılsın mı?', okText: 'Kaldır', danger: true }).then(function(ok){
+          if (!ok) return;
+          App.apiRequest('DELETE', '/api/demo').then(function(){ App.toast('Demo kaldırıldı.'); loadDemo(); }).catch(function(err){ App.toast(err.message, 'danger'); });
+        });
+      };
+    }
+  }).catch(function(){ document.getElementById('demoCard').hidden = true; });
+}
+App.meReady.then(loadDemo);
 </script>
 </body>
 </html>

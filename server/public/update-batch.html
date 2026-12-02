@@ -15,34 +15,49 @@
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
     <div class="col">
       <div class="page-pretitle"><a href="/updates" class="text-reset"><i class="ti ti-arrow-left me-1"></i>Güncellemeler</a></div>
-      <h2 class="page-title"><i class="ti ti-stack-2 me-2"></i><span id="title">...</span><span class="ms-2" id="stateBadge"></span></h2>
+      <h2 class="page-title"><i class="ti ti-stack-2"></i><span id="title">...</span><span class="ms-2" id="stateBadge"></span></h2>
     </div>
     <div class="col-auto ms-auto"><div class="btn-list" data-can="label.send">
-      <button class="btn" id="retryBtn" hidden><i class="ti ti-refresh me-1"></i>Başarısızları Tekrar Dene</button>
-      <button class="btn btn-ghost-danger" id="cancelBtn" hidden><i class="ti ti-ban me-1"></i>Bekleyenleri İptal Et</button>
+      <button class="btn" id="retryBtn" hidden><i class="ti ti-refresh me-1"></i>Başarısızları tekrar dene</button>
+      <button class="btn btn-ghost-danger" id="cancelBtn" hidden><i class="ti ti-ban me-1"></i>Bekleyenleri iptal et</button>
     </div></div>
   </div></div></div>
 
   <div class="page-body"><div class="container-xl">
-    <div class="card mb-3">
-      <div class="card-body">
-        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
-          <div class="text-secondary small" id="meta"></div>
-          <div class="h2 mb-0" id="percent"></div>
+    <div class="row row-cards mb-3">
+      <div class="col-lg-8">
+        <div class="card">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+              <div class="text-secondary small" id="meta"></div>
+              <div class="h2 mb-0 tabular" id="percent"></div>
+            </div>
+            <div id="progress"></div>
+            <div class="row g-2 mt-3" id="counts"></div>
+          </div>
         </div>
-        <div id="progress"></div>
-        <div class="row g-2 mt-3" id="counts"></div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card">
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Gateway dağılımı</h3><div class="card-desc">Gönderimlerin geçtiği gateway'ler</div></div>
+          <div class="card-body pt-2" id="gwBox"><div class="skeleton-line"></div></div>
+        </div>
       </div>
     </div>
+    <div class="card mb-3" id="errCard" hidden>
+      <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Sık görülen hatalar</h3><div class="card-desc">Sorunlu işlerin mesajlarına göre gruplanmış</div></div>
+      <div class="list-group list-group-flush mt-2" id="errBox"></div>
+    </div>
     <div class="card">
-      <div class="card-header">
-        <ul class="nav nav-tabs card-header-tabs" id="filterTabs">
+      <div class="card-header d-flex flex-wrap gap-2 align-items-end">
+        <ul class="nav nav-tabs card-header-tabs flex-fill" id="filterTabs">
           <li class="nav-item"><a href="#" class="nav-link active" data-f="">Tümü</a></li>
           <li class="nav-item"><a href="#" class="nav-link" data-f="active">Bekleyen</a></li>
           <li class="nav-item"><a href="#" class="nav-link" data-f="failed">Sorunlu</a></li>
           <li class="nav-item"><a href="#" class="nav-link" data-f="done">Başarılı</a></li>
           <li class="nav-item"><a href="#" class="nav-link" data-f="cancelled">İptal</a></li>
         </ul>
+        <input class="form-control form-control-sm mb-2" style="max-width:240px" id="q" placeholder="Seri no, etiket veya ürün">
       </div>
       <div class="table-responsive">
         <table class="table table-vcenter card-table">
@@ -58,26 +73,51 @@
 <script>
 var e = App.escapeHtml, $ = function(id){ return document.getElementById(id); };
 var batchId = parseInt(location.pathname.split('/')[2], 10), filter = '', batch = null;
-var SOURCES = {manual: 'Elle', bulk: 'Cihaz seçimi', excel: 'Excel', api: 'API', schedule: 'Zamanlama'};
+var SOURCES = {manual: 'Elle', bulk: 'Cihaz seçimi', excel: 'Excel', api: 'API', schedule: 'Zamanlama', integration: 'ERP eşitleme', product: 'Ürün', campaign: 'Kampanya', dynamic: 'Dinamik alan', fx: 'Döviz kuru', command: 'Komut'};
 function content(f){ return f ? [f.name, f.price ? f.price + ' ' + (f.unit || '') : ''].filter(Boolean).join(' · ') : ''; }
-function cnt(label, v, color){ return '<div class="col-6 col-md"><div class="border rounded p-2 text-center"><div class="h3 m-0 text-' + color + '">' + v + '</div><div class="small text-secondary">' + label + '</div></div></div>'; }
+function cnt(label, v, color){ return '<div class="col-6 col-md"><div class="border rounded-3 px-3 py-2"><div class="h3 m-0 tabular' + (color && v ? ' text-' + color : '') + '">' + v + '</div><div class="small text-secondary text-truncate">' + label + '</div></div></div>'; }
+function renderSide(b){
+  if (filter) return;
+  var gws = {}, errs = {};
+  b.jobs.forEach(function(j){
+    var k = j.gatewayId || '-';
+    var g = gws[k] = gws[k] || { name: j.gatewayName || j.gatewayId || 'Gateway yok', online: j.gatewayOnline, ok: 0, bad: 0, wait: 0 };
+    if (j.status === 'success') g.ok++; else if (j.status === 'failed' || j.status === 'unreachable') g.bad++; else if (j.status !== 'cancelled' && j.status !== 'expired') g.wait++;
+    if ((j.status === 'failed' || j.status === 'unreachable') && j.message) { var m = j.message.replace(/^HATA:\s*/, ''); errs[m] = (errs[m] || 0) + 1; }
+  });
+  var list = Object.keys(gws).map(function(k){ return gws[k]; }).sort(function(a, b){ return (b.ok + b.bad + b.wait) - (a.ok + a.bad + a.wait); });
+  $('gwBox').innerHTML = list.length ? list.slice(0, 8).map(function(g){
+    var t = g.ok + g.bad + g.wait || 1;
+    return '<div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="text-truncate"><span class="status-dot st ' + (g.online ? 'st-active' : 'st-offline') + '"></span>' + e(g.name) + '</span><span class="tabular text-secondary">' + g.ok + ' / ' + (g.ok + g.bad + g.wait) + '</span></div>' +
+      '<div class="meter"><i style="width:' + (g.ok * 100 / t) + '%;background:var(--ok)"></i><i style="width:' + (g.bad * 100 / t) + '%;background:var(--bad)"></i><i style="width:' + (g.wait * 100 / t) + '%;background:var(--info)"></i></div></div>';
+  }).join('') : '<div class="small text-secondary">İş yok.</div>';
+  var ek = Object.keys(errs).sort(function(a, b){ return errs[b] - errs[a]; });
+  $('errCard').hidden = !ek.length;
+  $('errBox').innerHTML = ek.slice(0, 6).map(function(m){ return '<div class="list-group-item d-flex gap-3 align-items-center"><span class="pill bad">' + errs[m] + '</span><span class="small">' + e(m) + '</span></div>'; }).join('');
+}
+function rowMatch(j){
+  var q = $('q').value.trim().toLocaleLowerCase('tr');
+  return !q || [j.serial, j.deviceName, j.fields && j.fields.name, j.gatewayName].some(function(v){ return v && String(v).toLocaleLowerCase('tr').indexOf(q) !== -1; });
+}
 
 function load(){
   return App.apiRequest('GET', '/api/updates/batches/' + batchId + (filter ? '?status=' + filter : '')).then(function(b){
     batch = b;
     var c = b.counts, pending = c.queued + c.sending, problem = c.unreachable + c.failed;
     $('title').textContent = b.name;
-    $('stateBadge').innerHTML = b.finished_at ? (problem ? '<span class="badge bg-orange-lt">Tamamlandı (sorunlu)</span>' : '<span class="badge bg-green-lt">Tamamlandı</span>') : '<span class="badge bg-blue-lt">Devam ediyor</span>';
+    $('stateBadge').innerHTML = b.finished_at ? (problem ? '<span class="pill warn"><span class="dot"></span>Tamamlandı · sorunlu</span>' : '<span class="pill ok"><span class="dot"></span>Tamamlandı</span>') : '<span class="pill info"><span class="dot"></span>Devam ediyor</span>';
     $('meta').innerHTML = '#' + b.id + ' · ' + e(SOURCES[b.source] || b.source) + ' · ' + e(b.username || '-') + ' · ' + App.formatDate(b.created_at) +
-      (b.dealer_name ? ' · ' + e(b.dealer_name) : '') + (b.finished_at ? ' · bitiş ' + App.formatDate(b.finished_at) : '');
+      (b.branch_name ? ' · ' + e(b.branch_name) : b.dealer_name && currentUser.dealerMode ? ' · ' + e(b.dealer_name) : '') + (b.finished_at ? ' · bitiş ' + App.formatDate(b.finished_at) : '');
     $('percent').textContent = Math.round((c.total - pending) * 100 / (c.total || 1)) + '%';
     $('progress').innerHTML = App.batchProgress(c, '.9rem');
-    $('counts').innerHTML = cnt('Toplam', c.total, 'reset') + cnt('Başarılı', c.success, 'green') + cnt('Bekleyen', c.queued, 'yellow') + cnt('Gönderiliyor', c.sending, 'blue') +
-      cnt('Ulaşılamıyor', c.unreachable, 'orange') + cnt('Hata', c.failed, 'red') + cnt('İptal', c.cancelled, 'secondary');
+    $('counts').innerHTML = cnt('Toplam', c.total, '') + cnt('Başarılı', c.success, 'ok') + cnt('Bekleyen', c.queued, 'warn') + cnt('Gönderimde', c.sending, '') +
+      cnt('Ulaşılamadı', c.unreachable, 'warn') + cnt('Hata', c.failed, 'bad') + cnt('İptal', c.cancelled, '');
+    renderSide(b);
+    var jobs = b.jobs.filter(rowMatch);
     $('retryBtn').hidden = !problem; $('cancelBtn').hidden = !c.queued;
-    $('jobBody').innerHTML = b.jobs.length ? b.jobs.map(function(j){
+    $('jobBody').innerHTML = jobs.length ? jobs.map(function(j){
       return '<tr><td><a class="mono fw-bold" href="/devices/' + e(j.serial) + '">' + e(j.serial) + '</a><div class="small text-secondary">' + e(j.deviceName || '') + '</div></td>' +
-        '<td class="small">' + e(content(j.fields)) + '</td>' +
+        '<td class="small">' + (content(j.fields) ? e(content(j.fields)) : j.designName ? '<i class="ti ti-photo text-secondary me-1"></i>' + e(j.designName) + (j.designVersion ? ' <span class="text-secondary">v' + j.designVersion + '</span>' : '') : '<span class="text-secondary">-</span>') + '</td>' +
         '<td class="small">' + (j.gatewayId ? '<span class="status-dot st ' + (j.gatewayOnline ? 'st-active' : 'st-offline') + '"></span>' + e(j.gatewayName || j.gatewayId) : '<span class="text-warning">gateway yok</span>') + '</td>' +
         '<td>' + App.jobBadge(j.status) + (j.message && j.status !== 'success' ? '<div class="small text-secondary">' + e(j.message.replace(/^HATA:\s*/, '')) + '</div>' : '') + '</td>' +
         '<td>' + j.attempts + '/' + j.maxAttempts + '</td><td class="small text-secondary">' + App.formatRelative(j.finishedAt || j.startedAt || j.createdAt) + '</td></tr>';
@@ -98,6 +138,7 @@ $('cancelBtn').addEventListener('click', function(){
     if (ok) App.apiRequest('POST', '/api/updates/batches/' + batchId + '/cancel', {}).then(function(r){ App.toast(r.cancelled + ' güncelleme iptal edildi.'); load(); }).catch(function(err){ App.toast(err.message, 'danger'); });
   });
 });
+var qT; $('q').addEventListener('input', function(){ clearTimeout(qT); qT = setTimeout(load, 200); });
 App.meReady.then(load);
 setInterval(function(){ if (!document.hidden && batch && !batch.finished_at) load(); }, 2500);
 </script>

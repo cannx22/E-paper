@@ -94,7 +94,7 @@ function row(label, v){ return '<div class="col-md-6 mb-2"><div class="small tex
 function renderTenant(){
   document.title = t.name;
   $('title').innerHTML = '<i class="ti ti-building-skyscraper me-2"></i>' + e(t.name) + ' ' + App.activeBadge(t.active);
-  $('pre').textContent = (t.dealer_name || '') + ' · ' + (SECTOR[t.sector] || t.sector);
+  $('pre').textContent = (currentUser.dealerMode ? (t.dealer_name || '') + ' · ' : '') + (SECTOR[t.sector] || t.sector);
   $('logoBox').innerHTML = t.logo ? '<img src="' + e(t.logo) + '" style="height:44px;max-width:120px;background:#fff;border-radius:6px;padding:3px">' : '';
   $('stats').innerHTML = stat('ti-building', 'blue', 'Şube', lim(t.branch_count, t.max_branches)) + stat('ti-router', 'cyan', 'Gateway', lim(t.gateway_count, t.max_gateways), '/gateways?tenantId=' + t.id) +
     stat('ti-tags', 'green', 'Etiket', lim(t.device_count, t.max_devices), '/devices?tenantId=' + t.id) + stat('ti-shopping-cart', 'orange', 'Ürün', t.product_count, '/products') +

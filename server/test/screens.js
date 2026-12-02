@@ -159,6 +159,7 @@ async function seedC(h, ids) {
       await page.type('#password', pass);
       await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('button[type=submit]')]);
     }
+    if (opts.theme) await page.evaluate((t) => localStorage.setItem('epaper-theme', t), opts.theme);
     for (const [name, url, action] of pages) {
       await page.goto(h.base + url, { waitUntil: 'networkidle0' });
       if (action) await action(page);
@@ -252,6 +253,39 @@ async function seedC(h, ids) {
     ['c24-model-edit', '/settings', async (p) => { await wait(800); await p.evaluate(() => { const b = Array.from(document.querySelectorAll('#modelBody [data-edit]')); b[b.length > 8 ? 8 : 0].click(); }); await wait(800); }],
   ], { allow4xx: false, full: false });
   await shoot('firma@test.local', 'Firma12345', [['c30-mobile-device', '/devices/' + C.serials[0], async () => { await wait(1000); }]], { width: 390, height: 844 });
+  // ERP + stok: demo kurulumu (sanal gateway'ler etiketleri gonderir)
+  if ('d'.startsWith(ONLY) || ONLY.startsWith('d')) {
+    const demo = (await h.admin.post('/api/demo', {})).data;
+    await wait(9000);
+    const yon = demo.users[0], sube = demo.users[1];
+    const ys = h.client();
+    await ys.login(yon.email, yon.password);
+    const run = (await ys.post(`/api/integrations/${demo.integrationId}/run`, {})).data;
+    await wait(4000);
+    const stockList = (await ys.get('/api/stock?status=low&limit=1')).data;
+    const pid = stockList.items[0] && stockList.items[0].id;
+    for (const theme of ['dark', 'light']) {
+      const t = theme === 'dark' ? 'd' : 'dl';
+      await shoot(yon.email, yon.password, [
+        [t + '01-dashboard', '/dashboard', async () => { await wait(1500); }],
+        [t + '02-stock', '/stock', async () => { await wait(1500); }],
+        [t + '03-stock-detail', '/stock', async (p) => { await wait(1200); await p.evaluate((id) => openDetail(id), pid); await wait(1500); }],
+        [t + '04-stock-critical', '/stock?status=problem', async (p) => { await wait(1200); await p.evaluate(() => document.getElementById('listCard').scrollIntoView()); await wait(300); }],
+        [t + '05-integrations', '/integrations', async () => { await wait(1500); }],
+        [t + '06-integration', '/integrations/' + demo.integrationId, async () => { await wait(1500); }],
+        [t + '07-integration-run', '/integrations/' + demo.integrationId + '?run=' + run.id, async () => { await wait(1500); }],
+        [t + '08-new-integration', '/integrations', async (p) => { await wait(800); await p.click('#newBtn'); await wait(600); await p.click('[data-type="logo"]'); await wait(400); }],
+        [t + '09-updates', '/updates', async () => { await wait(1500); }],
+        [t + '10-update-batch', '/updates/' + demo.batchId, async () => { await wait(1500); }],
+        [t + '11-products', '/products', async () => { await wait(1200); }],
+        [t + '12-branches-erp', '/integrations/' + demo.integrationId, async (p) => { await wait(1000); await p.click('a[href="#tBranches"]'); await wait(300); }],
+      ], { allow4xx: false, theme });
+    }
+    await shoot(sube.email, sube.password, [['d20-sube-stock', '/stock', async () => { await wait(1500); }], ['d21-sube-dashboard', '/dashboard', async () => { await wait(1500); }]], { theme: 'dark' });
+    await shoot('admin@test.local', 'Admin12345', [['d30-admin-settings', '/settings', async (p) => { await wait(1000); await p.evaluate(() => document.getElementById('demoCard').scrollIntoView()); await wait(300); }],
+      ['d31-admin-dashboard', '/dashboard', async () => { await wait(1500); }], ['d32-admin-stock', '/stock', async () => { await wait(1500); }], ['d33-admin-tenants', '/tenants']], { theme: 'light' });
+    await shoot(yon.email, yon.password, [['d40-mobile-stock', '/stock', async () => { await wait(1500); }], ['d41-mobile-dashboard', '/dashboard', async () => { await wait(1500); }]], { width: 390, height: 844, theme: 'dark' });
+  }
   for (const g of C.fakes) await g.close();
   // Mobil gorunum
   await shoot('firma@test.local', 'Firma12345', [['a70-mobile-branch', '/branches/' + ids.branch.id]], { width: 390, height: 844 });

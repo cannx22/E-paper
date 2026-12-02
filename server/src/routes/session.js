@@ -213,6 +213,7 @@ api.get('/me', auth.requireApi(), async (req, res) => {
   res.json(meView(u, {
     companyName: s.company_name,
     inventoryRequired: !!s.inventory_required,
+    dealerMode: !!s.dealer_mode,
     notifyPrefs: extra.notify_prefs || {},
     allowedIps: extra.allowed_ips,
     lastLoginAt: extra.last_login_at,

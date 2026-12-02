@@ -13,55 +13,94 @@
 <div id="app-sidebar"></div>
 <div class="page-wrapper">
   <div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
-    <div class="col"><div class="page-pretitle" id="scopeText">Genel durum</div><h2 class="page-title"><i class="ti ti-layout-dashboard me-2"></i><span id="greeting">Genel Bakış</span></h2></div>
+    <div class="col"><div class="page-pretitle" id="scopeText">Genel durum</div><h2 class="page-title"><span id="greeting">Genel Bakış</span></h2>
+      <div class="page-subtitle">Etiketlerin, gateway'lerin, stoğun ve ERP eşitlemelerinin özeti.</div></div>
+    <div class="col-auto ms-auto"><div class="btn-list" id="headActions"></div></div>
   </div></div></div>
 
   <div class="page-body"><div class="container-xl">
     <div class="row row-deck row-cards" id="stats"></div>
-    <div class="row g-3 mt-1" id="quickActions"></div>
 
     <div class="row row-cards mt-1">
-      <div class="col-lg-5">
+      <div class="col-lg-8">
         <div class="card">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-router me-2 text-secondary"></i>Gateway Durumları</h3></div>
-          <div class="card-body">
-            <div class="progress progress-separated mb-3" style="height:.7rem" id="gwBar"></div>
-            <div class="row g-2" id="gwStats"></div>
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex flex-wrap align-items-start gap-2">
+              <div><h3 class="card-title mb-1">Etiket güncellemeleri</h3><div class="card-desc">Son 14 gün, tamamlanan işler</div></div>
+              <div class="ms-auto chart-legend" id="dailyLegend"></div>
+            </div>
           </div>
+          <div class="card-body pt-2"><div class="chart-box" style="height:260px"><canvas id="dailyChart"></canvas></div></div>
         </div>
       </div>
-      <div class="col-lg-7">
+      <div class="col-lg-4">
         <div class="card">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-alert-triangle me-2 text-warning"></i>Offline / Hatalı Gateway'ler</h3>
-            <div class="card-actions"><a href="/gateways" class="btn btn-sm">Tümü</a></div></div>
-          <div class="table-responsive">
-            <table class="table table-vcenter card-table">
-              <thead><tr><th>Gateway</th><th>Durum</th><th>Bayi / Şube</th><th>Son görülme</th></tr></thead>
-              <tbody id="problemBody"><tr><td colspan="4" class="text-secondary">Yükleniyor...</td></tr></tbody>
-            </table>
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Gateway durumu</h3><div class="card-desc" id="gwDesc">-</div></div>
+          <div class="card-body pt-2">
+            <div class="chart-box mx-auto" style="height:170px;max-width:220px"><canvas id="gwChart"></canvas><div class="donut-center"><b id="gwActive">-</b><small>aktif</small></div></div>
+            <div class="mt-3 d-grid gap-1" id="gwStats"></div>
           </div>
         </div>
       </div>
     </div>
 
     <div class="row row-cards mt-1">
-      <div class="col-lg-5">
+      <div class="col-md-6 col-lg-4" id="stockCol">
         <div class="card">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-activity me-2 text-primary"></i>Son Aktivite</h3>
-            <div class="card-actions"><a href="/history" class="btn btn-sm">Tümü</a></div></div>
-          <ul class="activity" id="activity"><li class="text-secondary">Yükleniyor...</li></ul>
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex align-items-start"><div><h3 class="card-title mb-1">Stok uyarıları</h3><div class="card-desc">Şube bazında kritik ve tükenen ürünler</div></div>
+              <a href="/stock" class="btn btn-sm ms-auto">Stok</a></div>
+          </div>
+          <div class="card-body" id="stockBox"><div class="skeleton-line"></div><div class="skeleton-line w-50"></div></div>
         </div>
       </div>
+      <div class="col-md-6 col-lg-4">
+        <div class="card">
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Etiket sağlığı</h3><div class="card-desc">Pil, bağlantı ve son gönderim sonucu</div></div>
+          <div class="card-body" id="healthBox"><div class="skeleton-line"></div><div class="skeleton-line w-50"></div></div>
+        </div>
+      </div>
+      <div class="col-lg-4" id="runsCol">
+        <div class="card">
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex align-items-start"><div><h3 class="card-title mb-1">ERP eşitlemeleri</h3><div class="card-desc">Son çalışmalar</div></div>
+              <a href="/integrations" class="btn btn-sm ms-auto">Tümü</a></div>
+          </div>
+          <div class="list-group list-group-flush mt-2" id="runsBox"><div class="p-3"><div class="skeleton-line"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mt-1" id="quickActions"></div>
+
+    <div class="row row-cards mt-1">
       <div class="col-lg-7">
         <div class="card">
-          <div class="card-header"><h3 class="card-title"><i class="ti ti-circle-x me-2 text-danger"></i>Son Başarısız İşlemler</h3>
+          <div class="card-header"><h3 class="card-title">Sorunlu gateway'ler</h3>
+            <div class="card-actions"><a href="/gateways" class="btn btn-sm">Tümü</a></div></div>
+          <div class="table-responsive">
+            <table class="table table-vcenter card-table">
+              <thead><tr><th>Gateway</th><th>Durum</th><th>Konum</th><th>Son görülme</th></tr></thead>
+              <tbody id="problemBody"><tr><td colspan="4" class="text-secondary">Yükleniyor...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card mt-3">
+          <div class="card-header"><h3 class="card-title">Son başarısız işlemler</h3>
             <div class="card-actions"><a href="/history?type=failed" class="btn btn-sm">Tümü</a></div></div>
           <div class="table-responsive">
             <table class="table table-vcenter card-table">
-              <thead><tr><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>Kaynak</th><th>Mesaj</th></tr></thead>
-              <tbody id="failBody"><tr><td colspan="5" class="text-secondary">Yükleniyor...</td></tr></tbody>
+              <thead><tr><th>Zaman</th><th>İşlem</th><th>Kaynak</th><th>Mesaj</th></tr></thead>
+              <tbody id="failBody"><tr><td colspan="4" class="text-secondary">Yükleniyor...</td></tr></tbody>
             </table>
           </div>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Son aktivite</h3>
+            <div class="card-actions"><a href="/history" class="btn btn-sm">Tümü</a></div></div>
+          <ul class="activity" id="activity"><li class="text-secondary">Yükleniyor...</li></ul>
         </div>
       </div>
     </div>
@@ -70,91 +109,170 @@
 <script src="/vendor/tabler/js/tabler.min.js"></script>
 <script src="/static/app.js"></script>
 <script>
-var e = App.escapeHtml;
-// Dikey kart: ustte etiket + ikon, altta buyuk sayi ve aciklama (dar alanda da okunur).
-function stat(value, label, icon, color, href, sub){
-  return '<div class="col-6 col-md-4 col-lg-3 col-xxl"><a class="card card-sm stat-card stat-v card-link text-reset" href="' + href + '"><div class="card-body">' +
-    '<div class="d-flex align-items-start justify-content-between gap-2"><div class="stat-label">' + label + '</div>' +
-    '<span class="avatar avatar-sm bg-' + color + '-lt flex-shrink-0"><i class="ti ' + icon + '"></i></span></div>' +
-    '<div class="stat-value mt-1">' + value + '</div>' +
-    (sub ? '<div class="small text-secondary lh-sm mt-1 text-truncate">' + sub + '</div>' : '') + '</div></a></div>';
+var e = App.escapeHtml, N = App.formatNumber;
+var me = null;
+function stat(label, value, icon, href, foot, tone){
+  return '<div class="col-6 col-lg-3"><a class="card card-sm stat-card card-link text-reset text-decoration-none" href="' + href + '"><div class="card-body">' +
+    '<div class="d-flex align-items-center justify-content-between gap-2"><div class="stat-label">' + label + '</div><i class="ti ' + icon + ' text-secondary"></i></div>' +
+    '<div class="stat-value mt-2' + (tone ? ' text-' + tone : '') + '">' + value + '</div>' +
+    '<div class="stat-foot text-truncate">' + (foot || '&nbsp;') + '</div></div></a></div>';
 }
 var ORDER = ['active', 'offline', 'error', 'awaiting', 'registered', 'pending', 'disabled'];
-var COLORS = {active:'green', offline:'secondary', error:'red', awaiting:'azure', registered:'indigo', pending:'yellow', disabled:'dark'};
+var GW_COLOR = { active: 'ok', offline: 'muted', error: 'bad', awaiting: 'c6', registered: 'c5', pending: 'warn', disabled: 'border' };
+var last = null;
+
+function meterRow(label, n, total, color, href){
+  var pct = total ? Math.round(n * 100 / total) : 0;
+  return '<a class="d-block text-reset text-decoration-none mb-3" href="' + (href || '#') + '"><div class="d-flex justify-content-between small mb-1"><span>' + label + '</span><span class="tabular"><b>' + N(n) + '</b> <span class="text-secondary">· %' + pct + '</span></span></div>' +
+    '<div class="meter"><i style="width:' + pct + '%;background:var(--' + color + ')"></i></div></a>';
+}
+
+function render(d){
+  last = d;
+  var c = d.counts, s = d.gatewaysByStatus, h = d.health;
+  var total24 = d.sends24h.ok + d.sends24h.failed;
+  var rate = total24 ? Math.round(d.sends24h.ok * 100 / total24) : null;
+  var html = '';
+  html += stat('Etiketler', N(c.devices), 'ti-tags', '/devices', N(h.last_ok) + ' güncel · ' + N(c.devicesUnassigned) + ' gateway\'siz');
+  html += stat('Gateway', s.active + '<span class="fs-4 text-secondary fw-normal"> / ' + c.gateways + '</span>', 'ti-router', '/gateways', (s.offline + s.error) ? '<span class="text-bad">' + (s.offline + s.error) + ' sorunlu</span>' : 'hepsi çevrimiçi');
+  html += stat('Kuyrukta', N(c.pendingUpdates), 'ti-clock', '/updates', c.failedUpdates24h ? c.failedUpdates24h + ' başarısız · 24 saat' : 'bekleyen güncelleme', c.pendingUpdates ? 'warn' : '');
+  html += stat('Başarı · 24 saat', rate == null ? '-' : '%' + rate, 'ti-circle-check', '/history?type=labels', N(d.sends24h.ok) + ' başarılı, ' + N(d.sends24h.failed) + ' hatalı', rate != null && rate < 90 ? 'bad' : '');
+  document.getElementById('stats').innerHTML = html;
+
+  // Gunluk grafik
+  document.getElementById('dailyLegend').innerHTML = '<span><i style="background:var(--chart-2)"></i>Başarılı</span><span><i style="background:var(--chart-3)"></i>Ulaşılamadı</span><span><i style="background:var(--chart-4)"></i>Hata</span>';
+  var dk = JSON.stringify(d.daily) + JSON.stringify(s);
+  if (dk !== chartKey) { chartKey = dk; drawCharts(d); }
+  renderRest(d);
+}
+var chartKey = '';
+function drawCharts(d){
+  var s = d.gatewaysByStatus, c = d.counts;
+  App.chart('dailyChart', function(col){
+    return { type: 'bar', data: { labels: d.daily.map(function(x){ return App.dayLabel(x.day); }), datasets: [
+      { label: 'Başarılı', data: d.daily.map(function(x){ return x.success; }), backgroundColor: col.c2, stack: 's' },
+      { label: 'Ulaşılamadı', data: d.daily.map(function(x){ return x.unreachable; }), backgroundColor: col.c3, stack: 's' },
+      { label: 'Hata', data: d.daily.map(function(x){ return x.failed; }), backgroundColor: col.c4, stack: 's' }
+    ]}, options: { scales: App.chartAxes(col, { stacked: true }), datasets: { bar: { maxBarThickness: 28 } } } };
+  });
+
+  // Gateway halkasi
+  var keys = ORDER.filter(function(k){ return s[k]; });
+  document.getElementById('gwActive').textContent = s.active;
+  document.getElementById('gwDesc').textContent = c.gateways + ' gateway · ' + (s.offline + s.error ? (s.offline + s.error) + ' sorunlu' : 'sorun yok');
+  App.chart('gwChart', function(col){
+    var map = { ok: col.ok, muted: col.muted, bad: col.bad, c6: col.c6, c5: col.c5, warn: col.warn, border: col.border };
+    return { type: 'doughnut', data: { labels: keys.map(function(k){ return d.statusLabels[k]; }),
+      datasets: [{ data: keys.length ? keys.map(function(k){ return s[k]; }) : [1], backgroundColor: keys.length ? keys.map(function(k){ return map[GW_COLOR[k]]; }) : [col.bg] }] },
+      options: { cutout: '72%', plugins: { tooltip: { enabled: !!keys.length } } } };
+  });
+}
+function renderRest(d){
+  var c = d.counts, s = d.gatewaysByStatus, h = d.health;
+  document.getElementById('gwStats').innerHTML = ORDER.filter(function(k){ return s[k] || ['active', 'offline', 'error'].indexOf(k) >= 0; }).map(function(k){
+    return '<div class="d-flex align-items-center justify-content-between small"><span class="d-inline-flex align-items-center gap-2"><i style="width:.6rem;height:.6rem;border-radius:2px;display:inline-block;background:var(--' +
+      ({ ok: 'ok', muted: 'muted-fg', bad: 'bad', c6: 'chart-6', c5: 'chart-5', warn: 'warn', border: 'border' })[GW_COLOR[k]] + ')"></i>' + e(d.statusLabels[k]) + '</span><b class="tabular">' + s[k] + '</b></div>';
+  }).join('');
+
+  // Stok
+  var st = d.stock;
+  var stockBox = document.getElementById('stockBox');
+  if (!st.tracked) {
+    stockBox.innerHTML = '<div class="text-secondary small mb-3">Henüz stok bilgisi yok. Stok, ERP bağlantısından veya Excel aktarımından gelir.</div>' +
+      (me.can['integration.manage'] ? '<a href="/integrations" class="btn btn-sm"><i class="ti ti-plug-connected me-1"></i>ERP bağla</a>' : '');
+  } else {
+    stockBox.innerHTML = '<div class="d-flex gap-4 mb-3"><div><div class="stat-value text-bad">' + N(st.out) + '</div><div class="small text-secondary">tükendi</div></div>' +
+      '<div><div class="stat-value text-warn">' + N(st.low) + '</div><div class="small text-secondary">kritik seviyede</div></div>' +
+      '<div><div class="stat-value">' + N(st.tracked - st.out - st.low) + '</div><div class="small text-secondary">yeterli</div></div></div>' +
+      '<div class="meter mb-2"><i style="width:' + (st.out * 100 / st.tracked) + '%;background:var(--bad)"></i><i style="width:' + (st.low * 100 / st.tracked) + '%;background:var(--warn)"></i><i style="width:' + ((st.tracked - st.out - st.low) * 100 / st.tracked) + '%;background:var(--ok)"></i></div>' +
+      '<div class="small text-secondary">' + N(st.tracked) + ' ürün × şube satırı izleniyor · <a href="/stock?status=problem">kritik listeyi aç</a></div>';
+  }
+  // Saglik
+  var dev = c.devices || 0;
+  document.getElementById('healthBox').innerHTML = dev ? (
+    meterRow('Son gönderimi başarılı', h.last_ok, dev, 'ok', '/devices') +
+    meterRow('Son gönderimi hatalı', h.last_failed, dev, 'bad', '/devices?problem=1') +
+    meterRow('Pili zayıf (%20 altı)', h.low_battery, dev, 'warn', '/devices') +
+    meterRow('Bağlantısı zayıf', h.weak_link, dev, 'warn', '/devices') +
+    '<div class="small text-secondary">Ortalama pil ' + (h.avg_battery == null ? '-' : '%' + h.avg_battery) + ' · ortalama bağlantı ' + (h.avg_link == null ? '-' : '%' + h.avg_link) + '</div>'
+  ) : '<div class="text-secondary small">Henüz etiket eklenmemiş.</div>';
+  // ERP
+  var runsCol = document.getElementById('runsCol');
+  runsCol.hidden = !me.can['integration.view'];
+  var RS = { success: ['ok', 'Başarılı'], partial: ['warn', 'Kısmi'], failed: ['bad', 'Hata'], running: ['info', 'Çalışıyor'] };
+  document.getElementById('runsBox').innerHTML = d.runs.length ? d.runs.map(function(r){
+    var x = RS[r.status] || ['', r.status], sts = r.stats || {};
+    var bits = [];
+    if (sts.created) bits.push(sts.created + ' yeni');
+    if (sts.pricesChanged) bits.push(sts.pricesChanged + ' fiyat');
+    if (sts.stockChanged) bits.push(sts.stockChanged + ' stok');
+    return '<a class="list-group-item list-group-item-action d-flex gap-2 align-items-center" href="/integrations/' + r.integration_id + '?run=' + r.id + '">' +
+      '<div class="min-w-0 flex-fill"><div class="fw-medium text-truncate">' + e(r.name) + (me.tenantId ? '' : ' <span class="text-secondary fw-normal">· ' + e(r.tenant_name) + '</span>') + '</div>' +
+      '<div class="small text-secondary text-truncate">' + App.formatRelative(r.started_at) + ' · ' + e(bits.join(', ') || r.message || 'değişiklik yok') + '</div></div>' +
+      '<span class="pill ' + x[0] + '"><span class="dot"></span>' + x[1] + '</span></a>';
+  }).join('') : '<div class="p-3 text-secondary small">Henüz ERP eşitlemesi yok.' + (me.can['integration.manage'] ? ' <a href="/integrations">Bağlantı ekle</a>' : '') + '</div>';
+
+  document.getElementById('problemBody').innerHTML = d.problemGateways.length ? d.problemGateways.slice(0, 6).map(function(g){
+    return '<tr class="cursor-pointer" onclick="location.href=\'/gateways/' + e(g.id) + '\'"><td><div class="fw-medium">' + e(g.name) + '</div><div class="small text-secondary mono">' + e(g.id) + '</div></td>' +
+      '<td>' + App.statusBadge(g.status, g.statusLabel) + (g.lastError ? '<div class="small text-danger mt-1">' + e(g.lastError) + '</div>' : '') + '</td>' +
+      '<td>' + e(g.branchName || g.dealerName || '-') + '</td>' +
+      '<td class="text-secondary" title="' + e(App.formatDate(g.lastSeen)) + '">' + App.formatRelative(g.lastSeen) + '</td></tr>';
+  }).join('') : App.emptyRow(4, 'Sorunlu gateway yok', 'ti-mood-happy');
+}
 
 function refresh(){
-  App.apiRequest('GET', '/api/dashboard').then(function(d){
-    var c = d.counts, s = d.gatewaysByStatus, html = '';
-    if (c.dealers !== undefined) html += stat(c.dealers, 'Bayi', 'ti-building-store', 'purple', '/dealers', c.dealersActive + ' aktif');
-    html += stat(c.branches, 'Şube', 'ti-building', 'blue', currentUser.can['branch.view'] ? '/branches' : '#');
-    html += stat(c.gateways, 'Gateway', 'ti-router', 'cyan', '/gateways', s.active + ' aktif, ' + (s.offline + s.error) + ' sorunlu');
-    html += stat(c.devices, 'Cihaz', 'ti-tags', 'green', '/devices', c.devicesUnassigned + ' gateway\'siz');
-    html += stat(c.pendingUpdates, 'Kuyrukta', 'ti-clock', c.pendingUpdates ? 'yellow' : 'secondary', '/updates', 'bekleyen güncelleme');
-    html += stat(d.sends24h.ok, 'Başarılı', 'ti-circle-check', 'teal', '/history?type=labels', 'gönderim · 24 saat');
-    html += stat(d.sends24h.failed, 'Başarısız', 'ti-circle-x', d.sends24h.failed ? 'red' : 'secondary', '/history?type=failed', 'gönderim · 24 saat');
-    document.getElementById('stats').innerHTML = html;
-
-    var total = ORDER.reduce(function(a, k){ return a + s[k]; }, 0) || 1;
-    document.getElementById('gwBar').innerHTML = ORDER.filter(function(k){ return s[k]; }).map(function(k){
-      return '<div class="progress-bar bg-' + COLORS[k] + '" style="width:' + (s[k] * 100 / total) + '%" title="' + e(d.statusLabels[k]) + ': ' + s[k] + '"></div>';
-    }).join('');
-    document.getElementById('gwStats').innerHTML = ORDER.map(function(k){
-      return '<div class="col-6"><div class="d-flex align-items-center justify-content-between border rounded px-2 py-1">' +
-        App.statusBadge(k, d.statusLabels[k]) + '<strong>' + s[k] + '</strong></div></div>';
-    }).join('');
-
-    document.getElementById('problemBody').innerHTML = d.problemGateways.length ? d.problemGateways.map(function(g){
-      return '<tr class="cursor-pointer" onclick="location.href=\'/gateways/' + e(g.id) + '\'"><td><div class="fw-medium">' + e(g.name) + '</div><div class="small text-secondary mono">' + e(g.id) + '</div></td>' +
-        '<td>' + App.statusBadge(g.status, g.statusLabel) + (g.lastError ? '<div class="small text-danger mt-1">' + e(g.lastError) + '</div>' : '') + '</td>' +
-        '<td>' + e(g.dealerName || '-') + (g.branchName ? '<div class="small text-secondary">' + e(g.branchName) + '</div>' : '') + '</td>' +
-        '<td title="' + e(App.formatDate(g.lastSeen)) + '">' + App.formatRelative(g.lastSeen) + '</td></tr>';
-    }).join('') : App.emptyRow(4, 'Sorunlu gateway yok', 'ti-mood-happy');
-  });
-  App.apiRequest('GET', '/api/audit?type=failed&limit=8').then(function(list){
+  App.apiRequest('GET', '/api/dashboard').then(render);
+  if (!me.can['audit.view']) return;
+  App.apiRequest('GET', '/api/audit?type=failed&limit=6').then(function(list){
     document.getElementById('failBody').innerHTML = list.length ? list.map(function(a){
-      return '<tr><td class="text-nowrap" title="' + e(App.formatDate(a.created_at)) + '">' + App.formatRelative(a.created_at) + '</td><td>' + e(a.username || '-') + '</td>' +
-        '<td>' + e(App.AUDIT_LABELS[a.action] || a.action) + '</td><td>' + e(a.gateway_name || a.device_name || a.entity_id || '-') + '</td>' +
-        '<td class="text-secondary">' + e((a.message || '').replace(/^HATA:\s*/, '')) + '</td></tr>';
-    }).join('') : App.emptyRow(5, 'Başarısız işlem yok', 'ti-circle-check');
+      return '<tr><td class="text-nowrap text-secondary" title="' + e(App.formatDate(a.created_at)) + '">' + App.formatRelative(a.created_at) + '</td>' +
+        '<td>' + e(App.AUDIT_LABELS[a.action] || a.action) + '<div class="small text-secondary">' + e(a.username || 'sistem') + '</div></td><td>' + e(a.gateway_name || a.device_name || a.entity_id || '-') + '</td>' +
+        '<td class="text-secondary small" style="max-width:260px">' + e((a.message || '').replace(/^HATA:\s*/, '')) + '</td></tr>';
+    }).join('') : App.emptyRow(4, 'Başarısız işlem yok', 'ti-circle-check');
   });
 }
 function loadActivity(){
-  App.apiRequest('GET', '/api/audit?limit=9').then(function(list){
+  if (!me.can['audit.view']) { document.getElementById('activity').innerHTML = '<li class="text-secondary">Bu bölümü görme yetkiniz yok.</li>'; return; }
+  App.apiRequest('GET', '/api/audit?limit=10').then(function(list){
     document.getElementById('activity').innerHTML = list.length ? list.map(function(a){
       var cls = a.success ? (a.action === 'label.send' ? 'ok' : '') : 'err';
-      var what = a.gateway_name || a.device_name || a.entity_id || '';
+      var what = a.gateway_name || a.device_name || '';
       return '<li><span class="dot ' + cls + '"></span><div class="d-flex justify-content-between gap-2"><div class="min-w-0"><div class="fw-medium text-truncate">' + e(App.AUDIT_LABELS[a.action] || a.action) +
-        (what ? ' <span class="text-secondary fw-normal">· ' + e(what) + '</span>' : '') + '</div><div class="small text-secondary text-truncate">' + e(a.username || 'sistem') + '</div></div>' +
+        (what ? ' <span class="text-secondary fw-normal">· ' + e(what) + '</span>' : '') + '</div><div class="small text-secondary text-truncate">' + e(a.username || 'sistem') + (a.message && a.action !== 'label.send' ? ' · ' + e(a.message) : '') + '</div></div>' +
         '<div class="small text-secondary text-nowrap">' + App.formatRelative(a.created_at) + '</div></div></li>';
     }).join('') : '<li class="text-secondary">Henüz aktivite yok.</li>';
   });
 }
 function quickActions(me){
   var qa = [
-    me.can['label.send'] && ['/', 'ti-send', 'blue', 'Etiket Gönder', 'Tek etikete içerik gönder'],
-    me.can['label.send'] && ['/devices', 'ti-stack-2', 'purple', 'Toplu Güncelleme', 'Cihaz seç, hepsine gönder'],
-    me.can['device.manage'] && ['/devices?add=1', 'ti-scan', 'green', 'Cihaz Ekle', 'Barkod / QR ile hızlı ekle'],
-    me.can['gateway.claim'] && !me.can['gateway.register'] && ['/gateways', 'ti-qrcode', 'cyan', 'Gateway Ekle', 'QR kodla sahiplen'],
-    me.can['dealer.manage'] && ['/dealers', 'ti-building-store', 'orange', 'Yeni Bayi', 'Bayi ve ilk yöneticisini aç'],
-    !me.can['label.send'] && ['/updates', 'ti-list-check', 'blue', 'Güncellemeler', 'Kuyruğu izle']
+    me.can['label.send'] && ['/', 'ti-send', 'Etiket gönder', 'Tek etikete içerik gönder'],
+    me.can['label.send'] && ['/products', 'ti-stack-2', 'Toplu güncelleme', 'Ürün seç, etiketlerini yenile'],
+    me.can['product.view'] && ['/stock', 'ti-packages', 'Stok durumu', 'Şube bazında stok ve kritik liste'],
+    me.can['integration.manage'] && ['/integrations', 'ti-plug-connected', 'ERP bağlantıları', 'Logo, Mikro, Netsis, REST'],
+    me.can['device.manage'] && ['/devices?add=1', 'ti-scan', 'Etiket ekle', 'Barkod / QR ile hızlı ekle']
   ].filter(Boolean).slice(0, 4);
   document.getElementById('quickActions').innerHTML = qa.map(function(q){
-    return '<div class="col-sm-6 col-xl-3"><a class="quick-action" href="' + q[0] + '"><span class="qa-icon bg-' + q[2] + '-lt"><i class="ti ' + q[1] + '"></i></span>' +
-      '<span class="min-w-0"><div class="qa-title">' + q[3] + '</div><div class="qa-sub text-truncate">' + q[4] + '</div></span><i class="ti ti-chevron-right ms-auto text-secondary"></i></a></div>';
+    return '<div class="col-sm-6 col-xl-3"><a class="quick-action" href="' + q[0] + '"><span class="qa-icon"><i class="ti ' + q[1] + '"></i></span>' +
+      '<span class="min-w-0"><div class="qa-title">' + q[2] + '</div><div class="qa-sub text-truncate">' + q[3] + '</div></span><i class="ti ti-chevron-right ms-auto text-secondary"></i></a></div>';
   }).join('');
+  document.getElementById('headActions').innerHTML =
+    (me.can['audit.view'] ? '<a href="/updates" class="btn"><i class="ti ti-list-check me-1"></i>Güncellemeler</a>' : '') +
+    (me.can['label.send'] ? '<a href="/" class="btn btn-primary"><i class="ti ti-send me-1"></i>Etiket gönder</a>' : '');
 }
-App.meReady.then(function(me){
+App.meReady.then(function(m){
+  me = m;
   var h = new Date().getHours();
   var hello = h < 6 ? 'İyi geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar';
   var first = (me.fullName || '').split(' ')[0];
   document.getElementById('greeting').textContent = hello + (first ? ', ' + first : '');
   document.getElementById('scopeText').textContent = new Date().toLocaleDateString('tr-TR', {weekday: 'long', day: 'numeric', month: 'long'}) + ' · ' +
-    (me.dealerName ? me.dealerName + (me.branchName ? ' / ' + me.branchName : '') : 'Tüm sistem');
+    (me.tenantName ? me.tenantName + (me.branchName ? ' / ' + me.branchName : '') : me.dealerName && me.dealerMode ? me.dealerName : 'Tüm sistem');
+  document.getElementById('stockCol').hidden = !me.can['product.view'];
   quickActions(me);
   refresh(); loadActivity();
+  setInterval(loadActivity, 20000);
+  setInterval(refresh, 30000);
 });
-setInterval(loadActivity, 20000);
-setInterval(refresh, 15000);
 </script>
 </body>
 </html>

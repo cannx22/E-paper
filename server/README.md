@@ -280,11 +280,11 @@ Gateway'in yereldeki sunucuya bağlanması için kurulum sayfasındaki sunucu ad
 |---|---|---|
 | 1 | PostgreSQL, bayi/şube, roller, gateway yaşam döngüsü, QR sahiplenme, telemetri, işlem logu, özet | ✅ |
 | 2 | E-paper cihaz kaydı (8 haneli seri no, barkod/QR, Excel toplu ekleme), ekran modelleri, `serial` protokolü | ✅ |
-| 2.5 | E-posta ile giriş, bayi açılış sihirbazı, kurum/adres bilgileri, lisans limitleri, zorunlu şifre değişimi, hesap kilidi, merkez destek rolü, profil/oturumlar, seri no havuzu, gateway ve cihaz detay sayfaları, cihaz taşıma, yeni arayüz (Tabler, koyu tema) | ✅ |
+| 2.5 | E-posta ile giriş, bayi açılış sihirbazı, kurum/adres bilgileri, lisans limitleri, zorunlu şifre değişimi, hesap kilidi, merkez destek rolü, profil/oturumlar, seri no havuzu, gateway ve cihaz detay sayfaları, cihaz taşıma, yeni arayüz (Tabler, shadcn görünümü, açık / koyu tema) | ✅ |
 | 3 | Kalıcı güncelleme kuyruğu (offline bekletme, tekrar deneme, toplu güncelleme, durum adımları) | ✅ |
 | 4 | Ürün/içerik yönetimi ve cihaz ↔ ürün eşleştirme, ekran başına varsayılan şablon, "değişenleri gönder" motoru, Excel aktarma | ✅ (dış API v1 ve ERP bağlayıcısı sırada) |
 | 5 | Tasarım editörü (tüm ekran boyutları), tasarım kütüphanesi, sürüm geçmişi, dinamik alanlar, sunucuda PNG/bitmap çizimi | ✅ |
 | 6 | Tasarımı etikete resim olarak gönderme: 4 renkli 5.83" panel, panel yönü, RLE + CRC32, gateway resim modu (fw 2.3.0), STM32 referans alıcı kodu | ✅ sunucu + gateway · alıcı entegrasyonu bekliyor |
 | 7 | Zamanlama | |
-| 8 | Dış API, ERP entegrasyonu, stok uyarıları | |
-| 9 | Gelişmiş dashboard, gateway OTA güncelleme | |
+| 8 | Dış API, ERP bağlayıcıları (Logo, Mikro, Netsis, REST, push, demo), şube stokları, stok ekranı ve uyarıları, demo ortamı | ✅ (webhook ve `/api/v1` sırada) |
+| 9 | Gelişmiş dashboard (grafikler), gateway OTA güncelleme | ✅ |

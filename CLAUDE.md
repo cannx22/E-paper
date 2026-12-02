@@ -78,6 +78,12 @@ STM32 alıcı firmware'i bu repoda **değil**; ayrı bir ekip geliştiriyor.
   - Arayüz metinleri Türkçedir.
   - Kod yorumları Türkçedir ve Türkçe karakter kullanılmaz (ASCII).
   - API hata metinleri `HATA: ...` biçimindedir (`fail(status, mesaj)`).
+- **Arayüz:** Tabler üzerine shadcn görünümü (`public/static/app.css`; renkler
+  `[data-bs-theme]` token'larından, koyu tema varsayılan). Grafikler
+  `App.chart(canvas, function (renkler) {...})` ile çizilir (Chart.js ilk kullanımda
+  `/vendor/chartjs`'ten yüklenir, tema değişince yeniden çizilir). Menü: `menuItems()`.
+- **Bayi modu:** `settings.dealer_mode` kapalıyken bayi katmanı arayüzde gizlenir, yeni firmalar
+  "Merkez" bayisine bağlanır (`src/dealers.js`). Veritabanı hiyerarşisi değişmez.
 - **Tasarım çizimi:** Çizim davranışını değiştirirken `design-render.js` hem tarayıcıda hem
   sunucuda çalışır. ES5 uyumlu UMD yapısı korunur.
 - **Kullanıcıyla çalışma:**
@@ -136,5 +142,7 @@ Bu Windows makinede PlatformIO, Docker ve PostgreSQL PATH'te değil (git PATH'te
   C (etiket, gateway, OTA, kroki) bitti. Sırada D tasarımcı, E kampanya/zamanlama, F kuyruk/alarm/
   bildirim/dashboard, G API v1/webhook/entegrasyon/HKS, H raporlar, I mobil PWA, J lisans/ödeme/
   e-Fatura, K süper admin/kurulum/i18n/yedek. Kullanım kılavuzu: [docs/kullanim-kilavuzu.md](docs/kullanim-kilavuzu.md).
+  ERP bağlayıcıları: `src/integrations/` (adaptörler, motor, demo ERP, sanal demo gateway'leri);
+  stok: `src/stock.js` ve `src/routes/stock.js`. Demo ortamı Sistem Ayarları'ndan kurulur.
   ERP/API entegrasyon kılavuzu: [docs/entegrasyon-kilavuzu.md](docs/entegrasyon-kilavuzu.md); içindeki istekler
   `server/test/integration.test.js` ile doğrulanır, API değişince ikisi birlikte güncellenir.

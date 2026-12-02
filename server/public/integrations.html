@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP Bağlantıları</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .erp-logo { font-size: .95rem !important; font-weight: 700; letter-spacing: -.02em; }
+  .conn-meta { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .78rem; color: var(--muted-fg); margin-top: .5rem; }
+  .conn-meta span { display: inline-flex; align-items: center; gap: .3rem; }
+  .type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .6rem; }
+  .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .5rem .75rem; }
+  .map-grid label { font-size: .75rem; color: var(--muted-fg); margin-bottom: .15rem; display: block; }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-3 align-items-center">
+    <div class="col-md">
+      <div class="page-pretitle">Entegrasyon</div>
+      <h2 class="page-title"><i class="ti ti-plug-connected"></i>ERP Bağlantıları</h2>
+      <div class="page-subtitle">ERP'deki ürün, fiyat ve şube stoklarını otomatik çeker; değişen etiketleri kendiliğinden günceller.</div>
+    </div>
+    <div class="col-md-auto"><div class="d-flex flex-wrap gap-2">
+      <select class="form-select w-auto" id="tenantSel" hidden></select>
+      <button class="btn btn-primary" id="newBtn" data-can="integration.manage"><i class="ti ti-plus me-1"></i>Yeni bağlantı</button>
+    </div></div>
+  </div></div></div>
+
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-deck row-cards" id="kpis"></div>
+
+    <div class="row row-cards mt-1">
+      <div class="col-lg-8">
+        <div class="card">
+          <div class="card-header card-borderless d-block">
+            <div class="d-flex flex-wrap align-items-start gap-2">
+              <div><h3 class="card-title mb-1">Eşitleme etkisi</h3><div class="card-desc">Son 14 gün · ERP'den gelen değişiklikler</div></div>
+              <div class="ms-auto chart-legend"><span><i style="background:var(--chart-1)"></i>Fiyat</span><span><i style="background:var(--chart-2)"></i>Stok</span><span><i style="background:var(--chart-5)"></i>Yeni ürün</span><span><i style="background:var(--chart-4)"></i>Hatalı çalışma</span></div>
+            </div>
+          </div>
+          <div class="card-body pt-2"><div class="chart-box" style="height:240px"><canvas id="dailyChart"></canvas></div></div>
+        </div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card">
+          <div class="card-header card-borderless d-block"><h3 class="card-title mb-1">Nasıl çalışır?</h3><div class="card-desc">ERP → panel → etiket</div></div>
+          <div class="card-body pt-2">
+            <ol class="ps-3 mb-0 small d-grid gap-2">
+              <li><b>Bağlantı</b>: ERP'nin REST servisi veya mağazadaki yerel köprü adresi girilir (Logo, Mikro, Netsis hazır eşlemeyle gelir).</li>
+              <li><b>Şube eşleşmesi</b>: ERP'deki ambar / depo numarası, şubenin <i>ERP kodu</i> alanına yazılır.</li>
+              <li><b>Zamanlama</b>: Belirlenen aralıkla ürün, fiyat ve stok çekilir; her çalışmanın değişiklik listesi saklanır.</li>
+              <li><b>Etiketler</b>: Fiyatı değişen ürünlerin etiketleri otomatik kuyruğa alınır.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center mt-4 mb-2"><h3 class="m-0 fs-3 fw-semibold">Bağlantılar</h3><div class="ms-auto small text-secondary" id="countText"></div></div>
+    <div class="row g-3" id="list"><div class="col-12"><div class="card"><div class="card-body"><div class="skeleton-line"></div><div class="skeleton-line w-50"></div></div></div></div></div>
+  </div></div>
+</div></div>
+
+<div class="modal modal-blur fade" id="newModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content"><form id="newForm" autocomplete="off">
+    <div class="modal-header"><div><h5 class="modal-title">Yeni ERP bağlantısı</h5><div class="small text-secondary" id="stepText">1 / 2 · ERP türünü seçin</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div id="step1"><div class="type-grid" id="typeGrid"></div></div>
+      <div id="step2" hidden>
+        <div class="alert alert-info py-2 small" id="presetHint"></div>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label required">Bağlantı adı</label><input class="form-control" name="name" required maxlength="80"></div>
+          <div class="col-md-6"><label class="form-label">Zamanlama</label>
+            <select class="form-select" name="scheduleMinutes">
+              <option value="">Sadece elle</option><option value="5">5 dakikada bir</option><option value="15" selected>15 dakikada bir</option><option value="30">30 dakikada bir</option>
+              <option value="60">Saatte bir</option><option value="240">4 saatte bir</option><option value="1440">Günde bir</option>
+            </select></div>
+          <div class="col-12 pull-only"><label class="form-label required">Veri adresi (URL)</label><input class="form-control" name="url" placeholder="https://erp-kopru.magaza.local/api/stok"><div class="form-hint">JSON dönen adres. ERP'niz şirket ağındaysa mağazadaki yerel köprünün dışa açık adresi.</div></div>
+          <div class="col-md-4 pull-only"><label class="form-label">Kayıt yolu</label><input class="form-control" name="itemsPath" placeholder="data.items"><div class="form-hint">Dizi kökteyse boş bırakın.</div></div>
+          <div class="col-md-4 pull-only"><label class="form-label">Kimlik başlığı</label><input class="form-control" name="authHeader" placeholder="Authorization"></div>
+          <div class="col-md-4 pull-only"><label class="form-label">Başlık değeri</label><input class="form-control" name="authValue" type="password" placeholder="Bearer ..."><div class="form-hint">Şifreli saklanır.</div></div>
+          <div class="col-12">
+            <label class="form-label">Neler eşitlensin?</label>
+            <div class="d-flex flex-wrap gap-3">
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncProducts" checked><span class="form-check-label">Ürün bilgileri</span></label>
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncPrices" checked><span class="form-check-label">Fiyatlar</span></label>
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncStock" checked><span class="form-check-label">Şube stokları</span></label>
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="createProducts" checked><span class="form-check-label">Yeni ürünleri ekle</span></label>
+              <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="autoSend" checked><span class="form-check-label">Değişen etiketleri gönder</span></label>
+            </div>
+          </div>
+          <div class="col-12 pull-only">
+            <a class="small" data-bs-toggle="collapse" href="#mapBox"><i class="ti ti-arrows-exchange me-1"></i>Alan eşlemesi (ERP sütun adları)</a>
+            <div class="collapse mt-2" id="mapBox"><div class="map-grid" id="mapGrid"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn me-auto" id="backBtn" hidden><i class="ti ti-arrow-left me-1"></i>Geri</button>
+      <button type="button" class="btn" data-bs-dismiss="modal">Vazgeç</button>
+      <button type="submit" class="btn btn-primary" id="saveBtn" hidden>Oluştur ve test et</button>
+    </div>
+  </form></div></div>
+</div>
+
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+var e = App.escapeHtml, N = App.formatNumber, $ = function (id) { return document.getElementById(id); };
+var me, meta, tenantId = '', chosen = null;
+var TYPE_INFO = {
+  logo: ['LG', 'Logo Tiger / Go', 'Ambar (INVENNO) bazında stok'],
+  mikro: ['MK', 'Mikro', 'Depo (dep_no) bazında stok'],
+  netsis: ['NT', 'Netsis', 'Depo kodu bazında stok'],
+  rest: ['{ }', 'Genel REST / JSON', 'Alan adlarını kendiniz eşleyin'],
+  push: ['API', 'API ile gönderim', 'ERP betiği veriyi bize yollar'],
+  demo: ['DM', 'Demo ERP', 'Satış ve fiyat değişimi üretir']
+};
+var FIELD_LABELS = { externalId: 'ERP kayıt no', code: 'Stok kodu', name: 'Ürün adı', barcode: 'Barkod', unit: 'Birim', category: 'Kategori', brand: 'Marka', price: 'Satış fiyatı',
+  oldPrice: 'Eski fiyat', cost: 'Maliyet', vatRate: 'KDV oranı', unitQty: 'Birim miktarı', unitBase: 'Birim fiyat tabanı', branch: 'Şube / ambar', stock: 'Stok miktarı', minStock: 'Kritik stok' };
+var RS = { success: ['ok', 'Başarılı'], partial: ['warn', 'Kısmi'], failed: ['bad', 'Hata'], running: ['info', 'Çalışıyor'] };
+function pill(x) { return '<span class="pill ' + x[0] + '"><span class="dot"></span>' + x[1] + '</span>'; }
+function sched(m) { if (!m) return 'Elle'; if (m < 60) return m + ' dk'; if (m < 1440) return (m / 60) + ' sa'; return (m / 1440) + ' gün'; }
+function stat(label, value, icon, foot, tone) {
+  return '<div class="col-6 col-lg-3"><div class="card card-sm stat-card"><div class="card-body"><div class="d-flex align-items-center justify-content-between"><div class="stat-label">' + label + '</div><i class="ti ' + icon + ' text-secondary"></i></div>' +
+    '<div class="stat-value mt-2' + (tone ? ' text-' + tone : '') + '">' + value + '</div><div class="stat-foot text-truncate">' + foot + '</div></div></div></div>';
+}
+
+function load() {
+  App.apiRequest('GET', '/api/integrations' + (tenantId ? '?tenantId=' + tenantId : '')).then(function (r) {
+    var items = r.items;
+    var active = items.filter(function (i) { return i.active; }).length;
+    var runs = items.reduce(function (a, i) { return a + i.runs24h; }, 0), failed = items.reduce(function (a, i) { return a + i.failed24h; }, 0);
+    var lastRun = items.map(function (i) { return i.lastRunAt; }).filter(Boolean).sort().pop();
+    var sum14 = r.daily.reduce(function (a, d) { a.p += d.prices; a.s += d.stock; a.c += d.created; return a; }, { p: 0, s: 0, c: 0 });
+    $('kpis').innerHTML =
+      stat('Etkin bağlantı', active + '<span class="fs-4 text-secondary fw-normal"> / ' + items.length + '</span>', 'ti-plug-connected', items.length - active ? (items.length - active) + ' pasif' : 'hepsi etkin') +
+      stat('Çalışma · 24 saat', N(runs), 'ti-refresh', failed ? '<span class="text-bad">' + failed + ' hatalı</span>' : 'hatasız', '') +
+      stat('Değişiklik · 14 gün', N(sum14.p + sum14.s + sum14.c), 'ti-arrows-diff', N(sum14.p) + ' fiyat · ' + N(sum14.s) + ' stok · ' + N(sum14.c) + ' yeni') +
+      stat('Son eşitleme', lastRun ? App.formatRelative(lastRun) : '-', 'ti-clock', lastRun ? App.formatDate(lastRun) : 'henüz çalışmadı');
+
+    var days = App.lastDays(14), byDay = {};
+    var anyFail = r.daily.some(function (d) { return d.failed > 0; });
+    r.daily.forEach(function (d) { byDay[d.day] = d; });
+    App.chart('dailyChart', function (col) {
+      var g = function (k) { return days.map(function (d) { return byDay[d] ? byDay[d][k] : 0; }); };
+      return { type: 'bar', data: { labels: days.map(App.dayLabel), datasets: [
+        { label: 'Fiyat', data: g('prices'), backgroundColor: col.c1, stack: 's', yAxisID: 'y' },
+        { label: 'Stok', data: g('stock'), backgroundColor: col.c2, stack: 's', yAxisID: 'y' },
+        { label: 'Yeni ürün', data: g('created'), backgroundColor: col.c5, stack: 's', yAxisID: 'y' },
+        { type: 'line', label: 'Hatalı çalışma', data: g('failed').map(function (v) { return v || null; }), borderColor: col.c4, backgroundColor: col.c4, yAxisID: 'y2', pointRadius: 4, showLine: false }
+      ] }, options: { scales: Object.assign(App.chartAxes(col, { stacked: true }), { y2: { display: anyFail, position: 'right', beginAtZero: true, grid: { display: false }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 4 } } }), datasets: { bar: { maxBarThickness: 26 } } } };
+    });
+
+    $('countText').textContent = items.length ? items.length + ' bağlantı' : '';
+    $('list').innerHTML = items.length ? items.map(function (it) {
+      var ti = TYPE_INFO[it.type] || ['?', it.typeLabel];
+      var st = it.running ? RS.running : it.lastStatus ? RS[it.lastStatus] || ['', it.lastStatus] : ['', 'Henüz çalışmadı'];
+      return '<div class="col-md-6 col-xl-4"><div class="tile h-100 flex-column">' +
+        '<div class="d-flex gap-3 w-100"><span class="tile-icon erp-logo">' + e(ti[0]) + '</span><div class="min-w-0 flex-fill">' +
+        '<a class="tile-title text-reset d-block text-truncate" href="/integrations/' + it.id + '">' + e(it.name) + '</a>' +
+        '<div class="tile-sub text-truncate">' + e(it.typeLabel) + (me.tenantId ? '' : ' · ' + e(it.tenantName)) + '</div></div>' +
+        '<div>' + (it.active ? pill(st) : pill(['', 'Pasif'])) + '</div></div>' +
+        '<div class="small text-secondary mt-2 text-truncate w-100" title="' + e(it.lastMessage || '') + '">' + e(it.lastMessage || (it.type === 'push' ? 'ERP tarafından veri bekleniyor' : 'Bağlantıyı test edip ilk eşitlemeyi çalıştırın')) + '</div>' +
+        '<div class="conn-meta w-100"><span><i class="ti ti-clock"></i>' + (it.lastRunAt ? App.formatRelative(it.lastRunAt) : 'hiç') + '</span>' +
+        '<span><i class="ti ti-repeat"></i>' + (it.type === 'push' ? 'ERP gönderir' : sched(it.scheduleMinutes)) + '</span>' +
+        '<span><i class="ti ti-activity"></i>' + it.runs24h + ' çalışma / 24 sa</span></div>' +
+        '<div class="d-flex gap-2 mt-3 w-100">' + (me.can['integration.manage'] && it.type !== 'push' && it.active ? '<button class="btn btn-sm" data-run="' + it.id + '"' + (it.running ? ' disabled' : '') + '><i class="ti ti-player-play me-1"></i>Şimdi çalıştır</button>' : '') +
+        '<a class="btn btn-sm ms-auto" href="/integrations/' + it.id + '">Ayrıntılar<i class="ti ti-chevron-right ms-1"></i></a></div></div></div>';
+    }).join('') : '<div class="col-12"><div class="card"><div class="empty"><div class="empty-icon"><i class="ti ti-plug-connected"></i></div><p class="empty-title">Henüz ERP bağlantısı yok</p>' +
+      '<p class="empty-subtitle">Logo, Mikro, Netsis veya JSON dönen herhangi bir servisten ürün, fiyat ve stok çekin.</p>' +
+      (me.can['integration.manage'] ? '<div class="empty-action"><button class="btn btn-primary" onclick="openNew()"><i class="ti ti-plus me-1"></i>Bağlantı ekle</button></div>' : '') + '</div></div></div>';
+    document.querySelectorAll('[data-run]').forEach(function (b) {
+      b.onclick = function () {
+        App.setBusy(b, true);
+        App.apiRequest('POST', '/api/integrations/' + b.getAttribute('data-run') + '/run', {}).then(function (r) {
+          App.toast(r.message || 'Eşitleme bitti.', r.status === 'failed' ? 'danger' : r.status === 'partial' ? 'warning' : 'success');
+          load();
+        }).catch(function (err) { App.toast(err.message, 'danger'); App.setBusy(b, false); });
+      };
+    });
+  }).catch(function (err) { App.toast(err.message, 'danger'); });
+}
+
+// ---- Yeni baglanti sihirbazi ----
+function openNew() {
+  chosen = null;
+  $('step1').hidden = false; $('step2').hidden = true; $('saveBtn').hidden = true; $('backBtn').hidden = true;
+  $('stepText').textContent = '1 / 2 · ERP türünü seçin';
+  var types = ['logo', 'mikro', 'netsis', 'rest', 'push'].concat(me.can['settings.manage'] ? ['demo'] : []);
+  $('typeGrid').innerHTML = types.map(function (t) {
+    var ti = TYPE_INFO[t];
+    return '<button type="button" class="tile choice" data-type="' + t + '"><span class="tile-icon erp-logo">' + e(ti[0]) + '</span><span class="min-w-0"><div class="tile-title">' + e(ti[1]) + '</div><div class="tile-sub">' + e(ti[2]) + '</div></span></button>';
+  }).join('');
+  document.querySelectorAll('#typeGrid [data-type]').forEach(function (b) { b.onclick = function () { pickType(b.getAttribute('data-type')); }; });
+  App.showModal('newModal');
+}
+function pickType(t) {
+  chosen = t;
+  var f = $('newForm'), preset = meta.presets[t] || {};
+  f.reset();
+  f.name.value = TYPE_INFO[t][1];
+  var pull = t !== 'push' && t !== 'demo';
+  document.querySelectorAll('#newForm .pull-only').forEach(function (x) { x.hidden = !pull; });
+  f.scheduleMinutes.closest('.col-md-6').hidden = t === 'push';
+  $('presetHint').innerHTML = t === 'push'
+    ? '<i class="ti ti-info-circle me-1"></i>ERP tarafındaki betik <span class="mono">PUT /api/products/bulk</span> ile ürün, fiyat ve şube stoklarını gönderir. Oluşturduktan sonra örnek istek ve API anahtarı adımları gösterilir.'
+    : t === 'demo' ? '<i class="ti ti-info-circle me-1"></i>Demo ERP gerçek bir sisteme bağlanmaz; her çalışmada satış, mal kabul ve fiyat değişimi üretir. Şubelerin ERP kodları 1, 2, 3 olmalıdır.'
+      : '<i class="ti ti-info-circle me-1"></i>' + e(preset.hint || '');
+  f.authHeader.value = 'Authorization';
+  $('mapGrid').innerHTML = meta.fields.map(function (k) {
+    return '<div><label>' + e(FIELD_LABELS[k] || k) + '</label><input class="form-control form-control-sm mono" data-map="' + k + '" value="' + e((preset.mapping || {})[k] || '') + '" placeholder="-"></div>';
+  }).join('');
+  $('step1').hidden = true; $('step2').hidden = false; $('saveBtn').hidden = false; $('backBtn').hidden = false;
+  $('saveBtn').textContent = pull ? 'Oluştur ve test et' : 'Oluştur';
+  $('stepText').textContent = '2 / 2 · ' + TYPE_INFO[t][1];
+  setTimeout(function () { f.name.focus(); }, 50);
+}
+$('backBtn').onclick = openNew;
+$('newBtn').onclick = openNew;
+$('newForm').onsubmit = function (ev) {
+  ev.preventDefault();
+  var f = this, d = App.formData(f);
+  var body = { type: chosen, name: d.name, scheduleMinutes: chosen === 'push' ? '' : d.scheduleMinutes, tenantId: tenantId || undefined,
+    syncProducts: d.syncProducts, syncPrices: d.syncPrices, syncStock: d.syncStock, createProducts: d.createProducts, autoSend: d.autoSend };
+  if (chosen !== 'push' && chosen !== 'demo') {
+    var mapping = {};
+    document.querySelectorAll('[data-map]').forEach(function (i) { if (i.value.trim()) mapping[i.getAttribute('data-map')] = i.value.trim(); });
+    body.config = { url: d.url, itemsPath: d.itemsPath, authHeader: d.authHeader, authValue: d.authValue, mapping: mapping };
+  }
+  var btn = $('saveBtn');
+  App.setBusy(btn, true);
+  App.apiRequest('POST', '/api/integrations', body).then(function (it) {
+    location.href = '/integrations/' + it.id + (chosen !== 'push' && chosen !== 'demo' ? '?test=1' : '');
+  }).catch(function (err) { App.toast(err.message, 'danger'); App.setBusy(btn, false); });
+};
+
+$('tenantSel').onchange = function () { tenantId = this.value; try { localStorage.setItem('stock-tenant', tenantId); } catch (x) {} load(); };
+
+App.meReady.then(function (m) {
+  me = m;
+  return App.apiRequest('GET', '/api/integrations/meta').then(function (x) { meta = x; });
+}).then(function () {
+  if (me.tenantId) return load();
+  return App.apiRequest('GET', '/api/tenants').then(function (t) {
+    var list = (t.items || t).map(function (x) { return { id: x.id, name: x.name }; });
+    App.fillSelect('tenantSel', list, 'Tüm firmalar', '');
+    $('tenantSel').hidden = list.length < 2;
+    // Yeni baglanti icin firma secimi sart (tek firma yoksa)
+    var saved = null; try { saved = localStorage.getItem('stock-tenant'); } catch (x) {}
+    if (list.length === 1) tenantId = String(list[0].id);
+    else if (saved && list.some(function (x) { return String(x.id) === saved; })) { tenantId = saved; $('tenantSel').value = saved; }
+    $('newBtn').onclick = function () {
+      if (!tenantId && list.length > 1) { App.toast('Önce sağ üstten firma seçin.', 'warning'); $('tenantSel').focus(); return; }
+      openNew();
+    };
+    load();
+  });
+}).catch(function (err) { App.toast(err.message, 'danger'); });
+</script>
+</body>
+</html>

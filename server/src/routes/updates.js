@@ -67,7 +67,24 @@ api.get('/updates/summary', requireView, async (req, res) => {
     `SELECT count(*)::int AS n FROM update_jobs j WHERE ${scope} AND j.status = 'queued' AND (j.gateway_id IS NULL OR j.gateway_id <> ALL($${params.length + 1}::text[]))`,
     [...params, hub.onlineIds()],
   );
-  res.json({ active, last24h: day, waitingOffline: waitingOffline.n });
+  // Son 14 gun (grafik) ve son 24 saat saatlik dagilim
+  const daily = await db.many(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            count(j.id) FILTER (WHERE j.status = 'success')::int AS success,
+            count(j.id) FILTER (WHERE j.status = 'unreachable')::int AS unreachable,
+            count(j.id) FILTER (WHERE j.status = 'failed')::int AS failed
+       FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') AS d(day)
+       LEFT JOIN update_jobs j ON date_trunc('day', j.finished_at) = d.day AND ${scope}
+      GROUP BY d.day ORDER BY d.day`,
+    params,
+  );
+  const avg = await db.one(
+    `SELECT round(avg(EXTRACT(EPOCH FROM (j.finished_at - j.created_at))))::int AS avg_seconds,
+            round(100.0 * count(*) FILTER (WHERE j.status = 'success') / NULLIF(count(*), 0))::int AS success_rate
+       FROM update_jobs j WHERE ${scope} AND j.finished_at > now() - interval '7 days' AND j.status IN ('success', 'failed', 'unreachable')`,
+    params,
+  );
+  res.json({ active, last24h: day, waitingOffline: waitingOffline.n, daily, week: avg });
 });
 
 // ---- Toplu isler ----

@@ -14,6 +14,7 @@ const auth = require('../auth');
 const audit = require('../audit');
 const sync = require('../labelsync');
 const pricing = require('../pricing');
+const stockLib = require('../stock');
 const P = require('../permissions');
 const { isCentral, inScope, scopeSql } = P;
 const { fail, parseId, optionalId, idempotent, HttpError } = require('./util');
@@ -674,10 +675,12 @@ async function importRows(req, b) {
   const branches = await db.many('SELECT id, code, erp_code, name FROM branches WHERE tenant_id = $1', [t.tenantId]);
   const findBranch = (v) => {
     const k = String(v || '').trim().toLocaleLowerCase('tr');
-    return branches.find((x) => [x.code, x.erp_code, x.name].some((y) => y && y.toLocaleLowerCase('tr') === k));
+    const eq = (y) => y && y.toLocaleLowerCase('tr') === k;
+    return branches.find((x) => eq(x.code)) || branches.find((x) => eq(x.erp_code)) || branches.find((x) => eq(x.name));
   };
   const result = { created: 0, updated: 0, unchanged: 0, pricesChanged: 0, pendingApproval: 0, errors: [], warnings: [], changedProducts: 0 };
   const changedIds = new Set();
+  const stockTouched = new Set();
   await db.tx(async (c) => {
     const seen = new Set();
     for (let i = 0; i < rows.length; i++) {
@@ -691,6 +694,13 @@ async function importRows(req, b) {
         const branchRef = r.branchCode || r.branch;
         const branch = branchRef ? findBranch(branchRef) : null;
         if (branchRef && !branch) fail(400, `Şube bulunamadı: ${branchRef}`);
+        // Sube satirindaki stok, urunun kendisine degil o subenin stoguna yazilir
+        let branchStock = null;
+        if (branch && (r.stock_qty !== undefined || r.min_stock !== undefined)) {
+          branchStock = { qty: r.stock_qty, min: r.min_stock };
+          delete r.stock_qty; delete r.min_stock;
+        }
+        let target = null;
         const key = (branch ? branch.id + ':' : '') + (extId || code || '#' + barcode).toLocaleLowerCase('tr');
         if (seen.has(key)) fail(400, 'Listede tekrar ediyor (ilk satır kullanıldı).');
         seen.add(key);
@@ -723,6 +733,7 @@ async function importRows(req, b) {
           if (!r.currency) p.currency = t.currency || 'TRY';
           p.category = (await categoryPath(c, p.category_id, t.tenantId)) || p.category;
           const row = await insertProduct(c, p);
+          target = row;
           result.created++;
           if (branch && canPrice && r.price !== undefined) {
             await pricing.setPrice(c, {
@@ -762,6 +773,23 @@ async function importRows(req, b) {
             for (const w of pr.warnings) if (result.warnings.length < 20) result.warnings.push(`${i + 1}. satır: ${w}`);
           }
           if (infoChanged || priceChanged) result.updated++; else result.unchanged++;
+          target = cur;
+        }
+        if (branchStock && target && (canEdit || canCreate)) {
+          const toNum = (v, label) => {
+            if (v === undefined) return undefined;
+            if (v === '' || v === null) return null;
+            const n = typeof v === 'number' ? v : Number(String(v).trim().replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+            if (!Number.isFinite(n)) fail(400, `${label} sayı olmalı.`);
+            return n;
+          };
+          const qty = toNum(branchStock.qty, 'Stok');
+          const min = toNum(branchStock.min, 'Kritik stok');
+          if (qty !== undefined || min !== undefined) {
+            const curLvl = (await c.query(`SELECT stock_qty FROM product_prices WHERE product_id = $1 AND scope = 'branch' AND scope_id = $2 AND list_code IS NULL`, [target.id, branch.id])).rows[0];
+            await stockLib.setBranchStock(c, target, branch.id, qty !== undefined ? qty : (curLvl ? pricing.num(curLvl.stock_qty) : null), { minStock: min, source: historySource });
+            stockTouched.add(target.id);
+          }
         }
         await c.query('RELEASE SAVEPOINT row_sp');
       } catch (err) {
@@ -773,6 +801,7 @@ async function importRows(req, b) {
         result.errors.push({ row: i + 1, message: err.message.replace(/^HATA:\s*/, ''), data: rows[i] });
       }
     }
+    if (stockTouched.size) await stockLib.recalcTotals(c, Array.from(stockTouched));
     await sync.markProducts(c, Array.from(changedIds));
   });
   result.changedProducts = changedIds.size;
@@ -793,7 +822,13 @@ api.post('/products/import', requireView, idempotent(async (req, res) => {
 api.put('/products/bulk', requireView, idempotent(async (req, res) => {
   if (!P.can(req.user, 'product.create') && !P.can(req.user, 'product.edit') && !P.can(req.user, 'price.edit')) fail(403, 'Bu işlem için yetkiniz yok.');
   const b = req.body || {};
-  res.json(await importRows(req, { ...b, source: req.user.apiKeyId ? 'api' : (b.source || 'api'), mode: b.mode || (P.can(req.user, 'product.create') ? 'upsert' : 'prices_only') }));
+  const result = await importRows(req, { ...b, source: req.user.apiKeyId ? 'api' : (b.source || 'api'), mode: b.mode || (P.can(req.user, 'product.create') ? 'upsert' : 'prices_only') });
+  // API ile gonderim (push) baglayicisi varsa calisma gecmisine yazilir.
+  if (req.user.apiKeyId) {
+    const t = await targetTenant(req.user, b.tenantId);
+    await require('../integrations').recordPush(req.user, t.tenantId, result).catch((e) => console.error('[entegrasyon] push kaydi:', e.message));
+  }
+  res.json(result);
 }));
 
 // ======================= Disa aktarma =======================

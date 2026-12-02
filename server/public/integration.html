@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP Bağlantısı</title>
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .5rem .75rem; }
+  .map-grid label { font-size: .75rem; color: var(--muted-fg); margin-bottom: .15rem; display: block; }
+  .chg-old { color: var(--muted-fg); text-decoration: line-through; }
+  .stat-mini { border: 1px solid var(--border); border-radius: .6rem; padding: .6rem .75rem; }
+  .stat-mini b { display: block; font-size: 1.25rem; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat-mini span { font-size: .74rem; color: var(--muted-fg); }
+  pre.code { font-size: .78rem; padding: .85rem 1rem; white-space: pre-wrap; word-break: break-all; margin: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+<div id="app-sidebar"></div>
+<div class="page-wrapper">
+  <div class="page-header d-print-none"><div class="container-xl"><div class="row g-3 align-items-center">
+    <div class="col-md min-w-0">
+      <div class="page-pretitle"><a href="/integrations">ERP Bağlantıları</a> / <span id="tenantName">-</span></div>
+      <h2 class="page-title"><i class="ti ti-plug-connected"></i><span id="title">-</span><span id="statusPill" class="ms-2"></span></h2>
+      <div class="page-subtitle" id="subtitle">-</div>
+    </div>
+    <div class="col-md-auto"><div class="btn-list" id="actions"></div></div>
+  </div></div></div>
+
+  <div class="page-body"><div class="container-xl">
+    <div class="alert alert-danger" id="lastError" hidden></div>
+    <div class="row row-deck row-cards" id="kpis"></div>
+
+    <div class="card mt-3">
+      <div class="card-header card-borderless d-block">
+        <div class="d-flex flex-wrap align-items-start gap-2">
+          <div><h3 class="card-title mb-1">Çalışma geçmişi</h3><div class="card-desc">Son 30 çalışmada yapılan değişiklikler</div></div>
+          <div class="ms-auto chart-legend"><span><i style="background:var(--chart-1)"></i>Fiyat</span><span><i style="background:var(--chart-2)"></i>Stok</span><span><i style="background:var(--chart-5)"></i>Yeni ürün</span><span><i style="background:var(--chart-4)"></i>Hata</span></div>
+        </div>
+      </div>
+      <div class="card-body pt-2"><div class="chart-box" style="height:220px"><canvas id="runChart"></canvas></div></div>
+    </div>
+
+    <div class="card mt-3">
+      <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" data-bs-toggle="tabs">
+          <li class="nav-item"><a href="#tRuns" class="nav-link active" data-bs-toggle="tab">Çalışmalar</a></li>
+          <li class="nav-item"><a href="#tBranches" class="nav-link" data-bs-toggle="tab">Şube eşleşmesi</a></li>
+          <li class="nav-item" id="pushTab" hidden><a href="#tPush" class="nav-link" data-bs-toggle="tab">ERP'den gönderim</a></li>
+          <li class="nav-item" data-can="integration.manage"><a href="#tSettings" class="nav-link" data-bs-toggle="tab">Ayarlar</a></li>
+        </ul>
+      </div>
+      <div class="tab-content">
+        <div class="tab-pane active" id="tRuns">
+          <div class="table-responsive">
+            <table class="table table-vcenter card-table table-hover">
+              <thead><tr><th>Başlangıç</th><th>Tetikleyen</th><th>Durum</th><th class="text-end">Yeni</th><th class="text-end">Fiyat</th><th class="text-end">Stok</th><th class="text-end">Etiket</th><th>Süre</th><th></th></tr></thead>
+              <tbody id="runsBody"><tr><td colspan="9" class="text-secondary">Yükleniyor...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="tab-pane" id="tBranches">
+          <div class="card-body">
+            <div class="text-secondary small mb-3" id="branchHint">ERP'deki ambar / depo numarası, şubenin <b>ERP kodu</b> alanıyla eşleşir (yoksa şube kodu, sonra şube adı denenir). Eşleşmeyen ambarların satırları çalışma hatalarında listelenir.</div>
+            <div class="border rounded-3 overflow-hidden">
+              <table class="table table-vcenter mb-0"><thead><tr><th>Şube</th><th>Şube kodu</th><th>ERP kodu (ambar / depo)</th><th>ERP'den gelen</th><th></th></tr></thead><tbody id="branchBody"></tbody></table>
+            </div>
+          </div>
+        </div>
+        <div class="tab-pane" id="tPush">
+          <div class="card-body" id="pushBox"></div>
+        </div>
+        <div class="tab-pane" id="tSettings">
+          <form class="card-body" id="setForm" autocomplete="off">
+            <div class="row g-3">
+              <div class="col-md-6"><label class="form-label required">Bağlantı adı</label><input class="form-control" name="name" required maxlength="80"></div>
+              <div class="col-md-6 pull-only"><label class="form-label">Zamanlama</label>
+                <select class="form-select" name="scheduleMinutes">
+                  <option value="">Sadece elle</option><option value="5">5 dakikada bir</option><option value="10">10 dakikada bir</option><option value="15">15 dakikada bir</option><option value="30">30 dakikada bir</option>
+                  <option value="60">Saatte bir</option><option value="240">4 saatte bir</option><option value="1440">Günde bir</option>
+                </select></div>
+              <div class="col-12 url-only"><label class="form-label">Veri adresi (URL)</label><input class="form-control" name="url"></div>
+              <div class="col-md-3 url-only"><label class="form-label">Kayıt yolu</label><input class="form-control" name="itemsPath" placeholder="data.items"></div>
+              <div class="col-md-3 url-only"><label class="form-label">Zaman aşımı (sn)</label><input class="form-control" name="timeoutS" type="number" min="5" max="300"></div>
+              <div class="col-md-3 url-only"><label class="form-label">Kimlik başlığı</label><input class="form-control" name="authHeader"></div>
+              <div class="col-md-3 url-only"><label class="form-label">Başlık değeri</label><input class="form-control" name="authValue" type="password" placeholder="değiştirmek için yazın"></div>
+              <div class="col-12">
+                <label class="form-label">Neler eşitlensin?</label>
+                <div class="d-flex flex-wrap gap-3">
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncProducts"><span class="form-check-label">Ürün bilgileri</span></label>
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncPrices"><span class="form-check-label">Fiyatlar</span></label>
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="syncStock"><span class="form-check-label">Şube stokları</span></label>
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="createProducts"><span class="form-check-label">Yeni ürünleri ekle</span></label>
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="autoSend"><span class="form-check-label">Değişen etiketleri gönder</span></label>
+                  <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="active"><span class="form-check-label">Etkin</span></label>
+                </div>
+              </div>
+              <div class="col-12 url-only"><div class="hr-text mt-2 mb-3">Alan eşlemesi (ERP sütun adları)</div><div class="map-grid" id="mapGrid"></div></div>
+            </div>
+            <div class="d-flex mt-4 gap-2"><button class="btn btn-ghost-danger text-danger" type="button" id="delBtn"><i class="ti ti-trash me-1"></i>Bağlantıyı sil</button><button class="btn btn-primary ms-auto" id="saveBtn">Kaydet</button></div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</div></div>
+
+<div class="modal modal-blur fade" id="runModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><div><h5 class="modal-title" id="rTitle">Çalışma</h5><div class="small text-secondary" id="rSub"></div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="row g-2 mb-3" id="rStats"></div>
+      <div class="small mb-3" id="rMsg"></div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <div class="fw-semibold">Değişiklikler</div>
+        <div class="segmented ms-2" id="rSeg"></div>
+        <input class="form-control form-control-sm ms-auto" style="max-width:220px" id="rQ" placeholder="Ürün ara">
+      </div>
+      <div class="border rounded-3 overflow-auto" style="max-height:340px">
+        <table class="table table-sm mb-0"><thead><tr><th>Ürün</th><th>Alan</th><th>Şube</th><th class="text-end">Eski</th><th class="text-end">Yeni</th></tr></thead><tbody id="rChanges"></tbody></table>
+      </div>
+      <div id="rErrorsWrap" hidden>
+        <div class="fw-semibold mt-4 mb-2 text-bad">Hatalar</div>
+        <div class="border rounded-3 overflow-auto" style="max-height:220px"><table class="table table-sm mb-0"><tbody id="rErrors"></tbody></table></div>
+      </div>
+    </div>
+    <div class="modal-footer"><a class="btn me-auto" id="rBatch" hidden><i class="ti ti-list-check me-1"></i>Etiket gönderimini aç</a><button class="btn btn-primary" data-bs-dismiss="modal">Kapat</button></div>
+  </div></div>
+</div>
+
+<div class="modal modal-blur fade" id="testModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Bağlantı testi</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body" id="testBody"></div>
+    <div class="modal-footer"><button class="btn" data-bs-dismiss="modal">Kapat</button><button class="btn btn-primary" id="testRun"><i class="ti ti-player-play me-1"></i>İlk eşitlemeyi çalıştır</button></div>
+  </div></div>
+</div>
+
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+<script src="/static/app.js"></script>
+<script>
+var e = App.escapeHtml, N = App.formatNumber, $ = function (id) { return document.getElementById(id); };
+var id = location.pathname.split('/').pop();
+var me, it, meta;
+var RS = { success: ['ok', 'Başarılı'], partial: ['warn', 'Kısmi'], failed: ['bad', 'Hata'], running: ['info', 'Çalışıyor'] };
+var TRIG = { manual: 'Elle', schedule: 'Zamanlanmış', api: 'API (push)' };
+var FIELD = { new: 'Yeni ürün', name: 'Ad', price: 'Fiyat', branchPrice: 'Şube fiyatı', stock: 'Stok' };
+var FIELD_LABELS = { externalId: 'ERP kayıt no', code: 'Stok kodu', name: 'Ürün adı', barcode: 'Barkod', unit: 'Birim', category: 'Kategori', brand: 'Marka', price: 'Satış fiyatı',
+  oldPrice: 'Eski fiyat', cost: 'Maliyet', vatRate: 'KDV oranı', unitQty: 'Birim miktarı', unitBase: 'Birim fiyat tabanı', branch: 'Şube / ambar', stock: 'Stok miktarı', minStock: 'Kritik stok' };
+function pill(x) { return '<span class="pill ' + x[0] + '"><span class="dot"></span>' + x[1] + '</span>'; }
+function dur(a, b) { if (!a || !b) return '-'; var s = (new Date(b) - new Date(a)) / 1000; return s < 1 ? '<1 sn' : s < 60 ? s.toFixed(1).replace('.', ',') + ' sn' : Math.round(s / 60) + ' dk'; }
+function sched(m) { if (!m) return 'Sadece elle'; if (m < 60) return m + ' dakikada bir'; if (m < 1440) return (m / 60) + ' saatte bir'; return 'günde bir'; }
+function stat(label, value, icon, foot, tone) {
+  return '<div class="col-6 col-lg-3"><div class="card card-sm stat-card"><div class="card-body"><div class="d-flex align-items-center justify-content-between"><div class="stat-label">' + label + '</div><i class="ti ' + icon + ' text-secondary"></i></div>' +
+    '<div class="stat-value mt-2' + (tone ? ' text-' + tone : '') + '" style="font-size:1.4rem">' + value + '</div><div class="stat-foot text-truncate">' + foot + '</div></div></div></div>';
+}
+function money(v) { return v == null ? '-' : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function load() {
+  return App.apiRequest('GET', '/api/integrations/' + id).then(function (d) {
+    it = d;
+    document.title = d.name + ' · ERP';
+    $('title').textContent = d.name;
+    $('tenantName').textContent = d.tenantName;
+    $('statusPill').innerHTML = !d.active ? pill(['', 'Pasif']) : d.running ? pill(RS.running) : d.lastStatus ? pill(RS[d.lastStatus] || ['', d.lastStatus]) : pill(['', 'Henüz çalışmadı']);
+    $('subtitle').textContent = d.typeLabel + ' · ' + (d.type === 'push' ? 'ERP veriyi API ile gönderir' : sched(d.scheduleMinutes)) +
+      ' · ' + [d.syncProducts && 'ürün', d.syncPrices && 'fiyat', d.syncStock && 'stok'].filter(Boolean).join(', ') + (d.autoSend ? ' · etiketler otomatik' : '');
+    var manage = me.can['integration.manage'];
+    $('actions').innerHTML = manage && d.type !== 'push' ? (d.type !== 'demo' ? '<button class="btn" id="testBtn"><i class="ti ti-plug me-1"></i>Bağlantıyı test et</button>' : '') +
+      '<button class="btn btn-primary" id="runBtn"' + (d.running || !d.active ? ' disabled' : '') + '><i class="ti ti-player-play me-1"></i>' + (d.running ? 'Çalışıyor...' : 'Şimdi eşitle') + '</button>' : '';
+    if ($('runBtn')) $('runBtn').onclick = runNow;
+    if ($('testBtn')) $('testBtn').onclick = testNow;
+    $('lastError').hidden = d.lastStatus !== 'failed';
+    if (d.lastStatus === 'failed') $('lastError').innerHTML = '<div class="d-flex gap-2"><i class="ti ti-alert-circle fs-2"></i><div><div class="alert-title">Son çalışma başarısız</div><div class="text-secondary">' + e(d.lastMessage || '') + '</div></div></div>';
+
+    var runs = d.runs;
+    var done = runs.filter(function (r) { return r.status !== 'running'; });
+    var okN = done.filter(function (r) { return r.status === 'success'; }).length;
+    var lastOk = runs.filter(function (r) { return r.status === 'success' || r.status === 'partial'; })[0];
+    $('kpis').innerHTML =
+      stat('Son çalışma', d.lastRunAt ? App.formatRelative(d.lastRunAt) : '-', 'ti-clock', d.lastRunAt ? App.formatDate(d.lastRunAt) : 'henüz yok') +
+      stat('Sonraki çalışma', d.type === 'push' ? 'ERP' : d.nextRunAt && d.active ? App.formatUntil(d.nextRunAt) : '-', 'ti-calendar-time',
+        d.type === 'push' ? 'veri gelince kaydedilir' : d.nextRunAt && d.active ? App.formatDate(d.nextRunAt) : 'zamanlama kapalı') +
+      stat('Başarı oranı', done.length ? '%' + Math.round(okN * 100 / done.length) : '-', 'ti-circle-check', done.length + ' çalışmanın ' + okN + ' tanesi hatasız', done.length && okN / done.length < .8 ? 'warn' : '') +
+      stat('Son alınan', lastOk && lastOk.stats ? N(lastOk.stats.products || lastOk.stats.fetched) + ' ürün' : '-', 'ti-database-import', lastOk && lastOk.stats ? N(lastOk.stats.fetched) + ' satır · ' + dur(lastOk.startedAt, lastOk.finishedAt) : 'veri alınmadı');
+
+    var series = runs.slice(0, 30).reverse();
+    App.chart('runChart', function (col) {
+      var g = function (k) { return series.map(function (r) { return (r.stats || {})[k] || 0; }); };
+      return { type: 'bar', data: { labels: series.map(function (r) { return new Date(r.startedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }), datasets: [
+        { label: 'Fiyat', data: g('pricesChanged'), backgroundColor: col.c1, stack: 's' },
+        { label: 'Stok', data: g('stockChanged'), backgroundColor: col.c2, stack: 's' },
+        { label: 'Yeni ürün', data: g('created'), backgroundColor: col.c5, stack: 's' },
+        { label: 'Hata', data: series.map(function (r) { return r.status === 'failed' ? 1 : r.errorCount; }), backgroundColor: col.c4, stack: 's' }
+      ] }, options: { scales: App.chartAxes(col, { stacked: true }), datasets: { bar: { maxBarThickness: 22 } }, onClick: function (ev, els) { if (els.length) openRun(series[els[0].index].id); } } };
+    });
+
+    $('runsBody').innerHTML = runs.length ? runs.map(function (r) {
+      var s = r.stats || {};
+      return '<tr class="cursor-pointer" onclick="openRun(' + r.id + ')"><td class="text-nowrap"><div>' + App.formatRelative(r.startedAt) + '</div><div class="small text-secondary">' + App.formatDate(r.startedAt) + '</div></td>' +
+        '<td>' + e(TRIG[r.trigger] || r.trigger) + '<div class="small text-secondary text-truncate" style="max-width:160px">' + e(r.username || '') + '</div></td>' +
+        '<td>' + pill(RS[r.status] || ['', r.status]) + (r.errorCount ? '<div class="small text-bad mt-1">' + r.errorCount + ' hata</div>' : '') + '</td>' +
+        '<td class="text-end tabular">' + N(s.created || 0) + '</td><td class="text-end tabular">' + N(s.pricesChanged || 0) + '</td><td class="text-end tabular">' + N(s.stockChanged || 0) + '</td>' +
+        '<td class="text-end tabular">' + (r.batchId ? '<a href="/updates/' + r.batchId + '" onclick="event.stopPropagation()">' + N(s.queued || s.devices || 0) + '</a>' : N(s.queued || 0)) + '</td>' +
+        '<td class="text-secondary text-nowrap">' + dur(r.startedAt, r.finishedAt) + '</td><td class="text-end"><i class="ti ti-chevron-right text-secondary"></i></td></tr>';
+    }).join('') : App.emptyRow(9, d.type === 'push' ? 'ERP henüz veri göndermedi' : 'Henüz çalışma yok — "Şimdi eşitle" ile başlatın', 'ti-history');
+
+    renderBranches(d);
+    renderPush(d);
+    fillSettings(d);
+    if (d.running) setTimeout(load, 3000);
+    return d;
+  });
+}
+
+function renderBranches(d) {
+  var seen = {};
+  // Son basarili calismadaki ambar kodlari test sonucunda gorunur; burada mevcut eslesme
+  var canEdit = me.can['branch.edit'];
+  $('branchBody').innerHTML = d.branches.length ? d.branches.map(function (b) {
+    var key = b.erp_code || b.code || b.name;
+    return '<tr><td class="fw-medium">' + e(b.name) + '</td><td class="mono">' + e(b.code || '-') + '</td>' +
+      '<td>' + (canEdit ? '<div class="d-flex gap-2"><input class="form-control form-control-sm mono" style="max-width:140px" value="' + e(b.erp_code || '') + '" data-erp="' + b.id + '" placeholder="örn. 1"><button class="btn btn-sm" onclick="saveErp(this,' + b.id + ')"><i class="ti ti-check"></i></button></div>' : '<span class="mono">' + e(b.erp_code || '-') + '</span>') + '</td>' +
+      '<td>' + (b.erp_code ? pill(['ok', 'ERP kodu: ' + b.erp_code]) : b.code ? pill(['warn', 'Şube kodu ile']) : pill(['', 'Ad ile'])) + '</td><td></td></tr>';
+  }).join('') : '<tr><td colspan="5" class="text-secondary">Bu firmada şube yok.</td></tr>';
+}
+function saveErp(btn, bid) {
+  var v = document.querySelector('[data-erp="' + bid + '"]').value.trim();
+  App.setBusy(btn, true);
+  App.apiRequest('POST', '/api/branches/' + bid, { erp_code: v }).then(function () { App.toast('ERP kodu kaydedildi.', 'success'); load(); })
+    .catch(function (err) { App.toast(err.message, 'danger'); }).then(function () { App.setBusy(btn, false); });
+}
+
+function renderPush(d) {
+  $('pushTab').hidden = d.type !== 'push';
+  if (d.type !== 'push') return;
+  var host = location.origin;
+  var br = d.branches[0] ? (d.branches[0].code || d.branches[0].erp_code || d.branches[0].name) : 'SUBE1';
+  var body = JSON.stringify({ rows: [
+    { code: 'STK-001', barcode: '8690000000012', name: 'Çay 1 kg', price: 219.9, category: 'Kahvaltılık', unit: 'adet' },
+    { code: 'STK-001', branchCode: br, price: 209.9, stockQty: 42, minStock: 10 }
+  ] }, null, 2);
+  $('pushBox').innerHTML =
+    '<div class="row g-4"><div class="col-lg-5">' +
+    '<ol class="ps-3 d-grid gap-2 small">' +
+    '<li><a href="/api-keys">API Anahtarları</a> sayfasından <b>ürün görüntüleme, ekleme, düzenleme ve fiyat</b> izinli bir anahtar oluşturun.</li>' +
+    '<li>ERP tarafındaki betik (SQL job, Logo/Mikro/Netsis tetikleyicisi veya zamanlanmış görev) değişen ürünleri <span class="mono">PUT /api/products/bulk</span> ile gönderir. Tek istekte en fazla 5000 satır.</li>' +
+    '<li>Şube satırında <span class="mono">branchCode</span> (şube kodu veya ERP kodu) verilirse fiyat o şubeye, <span class="mono">stockQty</span> ve <span class="mono">minStock</span> o şubenin stoğuna yazılır.</li>' +
+    '<li>Her gönderim bu sayfada bir çalışma olarak görünür; fiyatı değişen etiketler kendiliğinden kuyruğa alınır.</li></ol>' +
+    '<a class="btn btn-sm mt-2" href="/api-keys"><i class="ti ti-key me-1"></i>API anahtarı oluştur</a></div>' +
+    '<div class="col-lg-7"><div class="d-flex align-items-center mb-2"><div class="fw-semibold small">Örnek istek</div><button class="btn btn-sm ms-auto" id="copyCurl"><i class="ti ti-copy me-1"></i>Kopyala</button></div>' +
+    '<pre class="code" id="curl">curl -X PUT ' + e(host) + '/api/products/bulk \\\n  -H "Authorization: Bearer &lt;API_ANAHTARI&gt;" \\\n  -H "Content-Type: application/json" \\\n  -d \'' + e(body) + '\'</pre></div></div>';
+  $('copyCurl').onclick = function () { App.copyText($('curl').textContent); };
+}
+
+function fillSettings(d) {
+  var f = $('setForm');
+  var pull = d.type !== 'push', url = pull && d.type !== 'demo';
+  f.querySelectorAll('.pull-only').forEach(function (x) { x.hidden = !pull; });
+  f.querySelectorAll('.url-only').forEach(function (x) { x.hidden = !url; });
+  var c = d.config || {};
+  App.fillForm(f, { name: d.name, scheduleMinutes: d.scheduleMinutes || '', url: c.url || '', itemsPath: c.itemsPath || '', timeoutS: c.timeoutS || 60, authHeader: c.authHeader || 'Authorization', authValue: '',
+    syncProducts: d.syncProducts, syncPrices: d.syncPrices, syncStock: d.syncStock, createProducts: d.createProducts, autoSend: d.autoSend, active: d.active });
+  var sel = f.scheduleMinutes;
+  if (d.scheduleMinutes && !Array.prototype.some.call(sel.options, function (o) { return o.value === String(d.scheduleMinutes); })) {
+    sel.insertAdjacentHTML('beforeend', '<option value="' + d.scheduleMinutes + '">' + d.scheduleMinutes + ' dakikada bir</option>'); sel.value = String(d.scheduleMinutes);
+  }
+  f.authValue.placeholder = c.authValue ? 'kayıtlı (değiştirmek için yazın)' : 'Bearer ...';
+  var map = c.mapping || (d.preset && d.preset.mapping) || {};
+  $('mapGrid').innerHTML = meta.fields.map(function (k) {
+    return '<div><label>' + e(FIELD_LABELS[k] || k) + '</label><input class="form-control form-control-sm mono" data-map="' + k + '" value="' + e(map[k] || '') + '" placeholder="-"></div>';
+  }).join('');
+}
+$('setForm').onsubmit = function (ev) {
+  ev.preventDefault();
+  var d = App.formData(this);
+  var body = { name: d.name, scheduleMinutes: it.type === 'push' ? '' : d.scheduleMinutes, syncProducts: d.syncProducts, syncPrices: d.syncPrices, syncStock: d.syncStock,
+    createProducts: d.createProducts, autoSend: d.autoSend, active: d.active };
+  if (it.type !== 'push' && it.type !== 'demo') {
+    var mapping = {};
+    document.querySelectorAll('[data-map]').forEach(function (i) { if (i.value.trim()) mapping[i.getAttribute('data-map')] = i.value.trim(); });
+    body.config = { url: d.url, itemsPath: d.itemsPath, timeoutS: d.timeoutS, authHeader: d.authHeader, mapping: mapping };
+    if (d.authValue) body.config.authValue = d.authValue;
+  }
+  var btn = $('saveBtn');
+  App.setBusy(btn, true);
+  App.apiRequest('POST', '/api/integrations/' + id, body).then(function () { App.toast('Kaydedildi.', 'success'); load(); })
+    .catch(function (err) { App.toast(err.message, 'danger'); }).then(function () { App.setBusy(btn, false); });
+};
+$('delBtn').onclick = function () {
+  App.confirm('"' + it.name + '" ve çalışma geçmişi silinir. Ürünler, fiyatlar ve stoklar yerinde kalır.', { title: 'Bağlantı silinsin mi?', okText: 'Sil', danger: true }).then(function (ok) {
+    if (!ok) return;
+    App.apiRequest('DELETE', '/api/integrations/' + id).then(function () { location.href = '/integrations'; }).catch(function (err) { App.toast(err.message, 'danger'); });
+  });
+};
+
+function runNow() {
+  var b = $('runBtn');
+  App.setBusy(b, true);
+  return App.apiRequest('POST', '/api/integrations/' + id + '/run', {}).then(function (r) {
+    App.toast(r.message || 'Eşitleme bitti.', r.status === 'failed' ? 'danger' : r.status === 'partial' ? 'warning' : 'success');
+    return load().then(function () { openRun(r.id); });
+  }).catch(function (err) { App.toast(err.message, 'danger'); load(); });
+}
+function testNow() {
+  $('testBody').innerHTML = '<div class="text-center py-4 text-secondary"><div class="spinner-border mb-2"></div><div>ERP\'ye bağlanılıyor...</div></div>';
+  $('testRun').hidden = true;
+  App.showModal('testModal');
+  App.apiRequest('POST', '/api/integrations/' + id + '/test', {}).then(function (r) {
+    if (!r.ok) {
+      $('testBody').innerHTML = '<div class="alert alert-danger"><div class="alert-title"><i class="ti ti-plug-x me-1"></i>Bağlanılamadı (' + r.ms + ' ms)</div><div>' + e(r.message) + '</div></div>' +
+        '<div class="small text-secondary">Adresi, kimlik bilgisini ve kayıt yolunu Ayarlar sekmesinden kontrol edin.</div>';
+      return;
+    }
+    var known = {};
+    it.branches.forEach(function (b) { [b.erp_code, b.code, b.name].forEach(function (k) { if (k) known[String(k).toLocaleLowerCase('tr')] = b.name; }); });
+    var cols = ['code', 'name', 'barcode', 'price', 'branch', 'stock', 'minStock'];
+    $('testBody').innerHTML = '<div class="alert alert-success py-2"><i class="ti ti-circle-check me-1"></i><b>' + N(r.count) + '</b> kayıt alındı · ' + r.ms + ' ms</div>' +
+      (r.branches.length ? '<div class="fw-semibold small mb-2">Ambar / depo kodları</div><div class="d-flex flex-wrap gap-2 mb-3">' + r.branches.map(function (b) {
+        var m = known[String(b).toLocaleLowerCase('tr')];
+        return m ? pill(['ok', b + ' → ' + m]) : pill(['bad', b + ' → eşleşmedi']);
+      }).join('') + '</div>' + (r.branches.some(function (b) { return !known[String(b).toLocaleLowerCase('tr')]; }) ? '<div class="small text-secondary mb-3">Eşleşmeyenler için <b>Şube eşleşmesi</b> sekmesinden ERP kodunu girin.</div>' : '') : '') +
+      '<div class="fw-semibold small mb-2">Örnek kayıtlar (eşlemeden sonra)</div><div class="border rounded-3 overflow-auto"><table class="table table-sm mb-0"><thead><tr>' + cols.map(function (c) { return '<th>' + e(FIELD_LABELS[c]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      r.sample.map(function (s) { return '<tr>' + cols.map(function (c) { return '<td class="' + (c === 'code' || c === 'barcode' ? 'mono' : '') + '">' + e(s[c] == null ? '' : s[c]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    $('testRun').hidden = !it.active;
+  }).catch(function (err) { $('testBody').innerHTML = '<div class="alert alert-danger">' + e(err.message) + '</div>'; });
+}
+$('testRun').onclick = function () { App.hideModal('testModal'); runNow(); };
+
+// ---- Calisma detayi ----
+var run = null, rField = '';
+function openRun(rid) {
+  App.apiRequest('GET', '/api/integration-runs/' + rid).then(function (r) {
+    run = r; rField = '';
+    var s = r.stats || {};
+    $('rTitle').innerHTML = 'Çalışma #' + r.id + ' <span class="ms-2">' + pill(RS[r.status] || ['', r.status]) + '</span>';
+    $('rSub').textContent = App.formatDate(r.startedAt) + ' · ' + (TRIG[r.trigger] || r.trigger) + (r.username ? ' · ' + r.username : '') + ' · ' + dur(r.startedAt, r.finishedAt);
+    var box = function (v, l, tone) { return '<div class="col-6 col-md-3 col-xl"><div class="stat-mini"><b class="' + (tone || '') + '">' + N(v || 0) + '</b><span>' + l + '</span></div></div>'; };
+    $('rStats').innerHTML = box(s.fetched, 'satır alındı') + box(s.products, 'ürün') + box(s.created, 'yeni ürün') + box(s.updated, 'güncellenen') +
+      box(s.pricesChanged, 'fiyat değişti') + box(s.stockChanged, 'stok değişti') + box(s.queued || 0, 'etiket kuyruğa') + box(s.errors, 'hata', s.errors ? 'text-bad' : '');
+    $('rMsg').innerHTML = '<span class="text-secondary">' + e(r.message || '') + '</span>' + (s.skippedNew ? ' <span class="text-warn">· ' + s.skippedNew + ' yeni ürün atlandı (yeni ürün ekleme kapalı)</span>' : '') +
+      (s.pendingApproval ? ' <span class="text-warn">· ' + s.pendingApproval + ' fiyat onay bekliyor</span>' : '');
+    var counts = {};
+    (r.changes || []).forEach(function (c) { counts[c.field] = (counts[c.field] || 0) + 1; });
+    $('rSeg').innerHTML = '<button data-f="" class="active">Tümü <span class="count">' + (r.changes || []).length + '</span></button>' +
+      Object.keys(FIELD).filter(function (k) { return counts[k]; }).map(function (k) { return '<button data-f="' + k + '">' + FIELD[k] + ' <span class="count">' + counts[k] + '</span></button>'; }).join('');
+    $('rSeg').querySelectorAll('button').forEach(function (b) { b.onclick = function () { rField = b.getAttribute('data-f'); $('rSeg').querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); }); drawChanges(); }; });
+    $('rQ').value = '';
+    drawChanges();
+    $('rErrorsWrap').hidden = !(r.errors || []).length;
+    $('rErrors').innerHTML = (r.errors || []).map(function (x) { return '<tr><td class="mono text-nowrap">' + e(x.code || '') + '</td><td>' + e(x.message) + '</td></tr>'; }).join('');
+    $('rBatch').hidden = !r.batchId;
+    if (r.batchId) $('rBatch').href = '/updates/' + r.batchId;
+    App.showModal('runModal');
+  }).catch(function (err) { App.toast(err.message, 'danger'); });
+}
+function drawChanges() {
+  var q = $('rQ').value.trim().toLocaleLowerCase('tr');
+  var list = (run.changes || []).filter(function (c) {
+    return (!rField || c.field === rField) && (!q || String(c.name || '').toLocaleLowerCase('tr').indexOf(q) >= 0 || String(c.code || '').toLocaleLowerCase('tr').indexOf(q) >= 0);
+  });
+  var fmt = function (c, v) { if (v == null || v === '') return '-'; return c.field === 'name' ? e(v) : c.field === 'stock' ? N(v, 2) : money(v) + ' ₺'; };
+  $('rChanges').innerHTML = list.length ? list.slice(0, 500).map(function (c) {
+    var up = typeof c.new === 'number' && typeof c.old === 'number' ? (c.new > c.old ? 'text-ok' : c.new < c.old ? 'text-bad' : '') : '';
+    if (c.field === 'price' || c.field === 'branchPrice') up = up === 'text-ok' ? 'text-bad' : up === 'text-bad' ? 'text-ok' : '';
+    return '<tr><td><div class="fw-medium">' + e(c.name) + '</div><div class="small text-secondary mono">' + e(c.code) + '</div></td><td>' + e(FIELD[c.field] || c.field) + '</td><td>' + e(c.branch || '-') + '</td>' +
+      '<td class="text-end"><span class="chg-old">' + fmt(c, c.old) + '</span></td><td class="text-end fw-semibold ' + up + '">' + fmt(c, c.new) + '</td></tr>';
+  }).join('') : '<tr><td colspan="5" class="text-secondary">' + ((run.changes || []).length ? 'Filtreye uyan değişiklik yok.' : 'Bu çalışmada değişiklik olmadı.') + '</td></tr>';
+}
+$('rQ').oninput = function () { drawChanges(); };
+
+App.meReady.then(function (m) {
+  me = m;
+  return App.apiRequest('GET', '/api/integrations/meta').then(function (x) { meta = x; });
+}).then(load).then(function () {
+  if (App.qs('run')) openRun(App.qs('run'));
+  else if (App.qs('test') && me.can['integration.manage']) testNow();
+}).catch(function (err) { App.toast(err.message, 'danger'); });
+</script>
+</body>
+</html>

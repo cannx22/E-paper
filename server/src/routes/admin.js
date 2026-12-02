@@ -136,6 +136,7 @@ api.post('/settings', auth.requireApi('settings.manage'), async (req, res) => {
     await settings.set('company_name', v);
   }
   if (b.inventory_required !== undefined) await settings.set('inventory_required', !!b.inventory_required);
+  if (b.dealer_mode !== undefined) await settings.set('dealer_mode', !!b.dealer_mode);
   if (b.password_min_length !== undefined) {
     const n = Number(b.password_min_length);
     if (!Number.isInteger(n) || n < 6 || n > 64) fail(400, 'Minimum sifre uzunlugu 6-64 arasi olmali.');

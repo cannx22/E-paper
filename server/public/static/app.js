@@ -20,6 +20,15 @@
     if (sec < 86400 * 30) return Math.round(sec / 86400) + ' gün önce';
     return formatDate(iso);
   }
+  // Gelecekteki zaman: "5 dk sonra", gecmisse "simdi"
+  function formatUntil(iso) {
+    if (!iso) return '-';
+    var sec = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+    if (sec < 45) return 'şimdi';
+    if (sec < 3600) return Math.round(sec / 60) + ' dk sonra';
+    if (sec < 86400) return Math.round(sec / 3600) + ' sa sonra';
+    return Math.round(sec / 86400) + ' gün sonra';
+  }
   function formatDuration(seconds) {
     if (seconds == null) return '-';
     var d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
@@ -142,8 +151,20 @@
     'firmware.uploaded': 'Firmware yüklendi', 'firmware.status': 'Firmware durumu değişti', 'firmware.deleted': 'Firmware silindi',
     'firmware.rollout_started': 'Firmware dağıtımı başladı', 'firmware.rollout_advance': 'Dağıtım ilerletildi', 'firmware.rollout_pause': 'Dağıtım duraklatıldı',
     'firmware.rollout_resume': 'Dağıtım devam etti', 'firmware.rollout_cancel': 'Dağıtım iptal edildi', 'firmware.rollout_retry': 'Dağıtım yeniden denendi',
-    'firmware.rollout_rollback': 'Firmware geri alındı', 'firmware.rollout_paused': 'Dağıtım otomatik durdu (hata oranı)'
+    'firmware.rollout_rollback': 'Firmware geri alındı', 'firmware.rollout_paused': 'Dağıtım otomatik durdu (hata oranı)',
+    'integration.run': 'ERP eşitlemesi çalıştı', 'integration.created': 'ERP bağlayıcısı eklendi', 'integration.updated': 'ERP bağlayıcısı güncellendi',
+    'integration.deleted': 'ERP bağlayıcısı silindi', 'stock.adjusted': 'Stok elle düzeltildi', 'demo.created': 'Demo kuruldu', 'demo.removed': 'Demo kaldırıldı'
   };
+  function formatNumber(n, digits) {
+    if (n == null || n === '') return '-';
+    return Number(n).toLocaleString('tr-TR', { maximumFractionDigits: digits == null ? 0 : digits });
+  }
+  function formatMoney(n) {
+    if (n == null) return '-';
+    var v = Number(n);
+    if (Math.abs(v) >= 1e6) return '₺' + (v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' mn';
+    return '₺' + v.toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+  }
   var JOB_STATUS = {
     queued: ['Bekliyor', 'yellow', 'ti-clock'], sending: ['Gönderiliyor', 'blue', 'ti-loader-2'], received: ['Gateway aldı', 'cyan', 'ti-router'],
     success: ['Başarılı', 'green', 'ti-circle-check'], unreachable: ['Cihaz ulaşılamıyor', 'orange', 'ti-antenna-bars-off'],
@@ -326,6 +347,115 @@
     document.documentElement.setAttribute('data-bs-theme', t);
     try { localStorage.setItem('epaper-theme', t); } catch (e) {}
     document.querySelectorAll('[data-theme-toggle] .ti').forEach(function (i) { i.className = 'ti ' + (t === 'dark' ? 'ti-sun' : 'ti-moon'); });
+    try { document.dispatchEvent(new CustomEvent('themechange', { detail: t })); } catch (e) {}
+  }
+
+  // ---------- Grafikler (Chart.js, ilk kullanimda yuklenir) ----------
+  // App.chart(canvasVeyaId, config) -> Promise<Chart>. Renkler temadan gelir;
+  // tema degisince grafik ayni config fonksiyonuyla yeniden cizilir.
+  // config bir fonksiyon olabilir: function (renkler) { return {type, data, options}; }
+  var chartLib = null;
+  var charts = [];
+  function loadChartLib() {
+    if (window.Chart) return Promise.resolve(window.Chart);
+    if (chartLib) return chartLib;
+    chartLib = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = '/vendor/chartjs/chart.umd.js';
+      s.onload = function () { resolve(window.Chart); };
+      s.onerror = function () { chartLib = null; reject(new Error('Grafik kütüphanesi yüklenemedi')); };
+      document.head.appendChild(s);
+    });
+    return chartLib;
+  }
+  function chartColors() {
+    var cs = getComputedStyle(document.documentElement);
+    var v = function (n) { return cs.getPropertyValue(n).trim(); };
+    return {
+      fg: v('--foreground'), muted: v('--muted-fg'), border: v('--border'), card: v('--card'), bg: v('--muted'),
+      c1: v('--chart-1'), c2: v('--chart-2'), c3: v('--chart-3'), c4: v('--chart-4'), c5: v('--chart-5'), c6: v('--chart-6'),
+      ok: v('--ok'), warn: v('--warn'), bad: v('--bad'), info: v('--info'), primary: v('--primary'),
+      dark: document.documentElement.getAttribute('data-bs-theme') === 'dark'
+    };
+  }
+  // Renge saydamlik ekle (#rrggbb -> rgba)
+  function alpha(hex, a) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex).trim());
+    if (!m) return hex;
+    return 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + a + ')';
+  }
+  function chartDefaults(Chart, col) {
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    Chart.defaults.font.size = 11;
+    Chart.defaults.color = col.muted;
+    Chart.defaults.borderColor = col.border;
+    Chart.defaults.plugins.legend.display = false;
+    Chart.defaults.plugins.tooltip.backgroundColor = col.card;
+    Chart.defaults.plugins.tooltip.titleColor = col.fg;
+    Chart.defaults.plugins.tooltip.bodyColor = col.fg;
+    Chart.defaults.plugins.tooltip.borderColor = col.border;
+    Chart.defaults.plugins.tooltip.borderWidth = 1;
+    Chart.defaults.plugins.tooltip.padding = 10;
+    Chart.defaults.plugins.tooltip.cornerRadius = 8;
+    Chart.defaults.plugins.tooltip.boxPadding = 4;
+    Chart.defaults.plugins.tooltip.usePointStyle = true;
+    Chart.defaults.maintainAspectRatio = false;
+    Chart.defaults.animation.duration = 350;
+    Chart.defaults.elements.bar.borderRadius = 4;
+    Chart.defaults.elements.line.tension = 0.35;
+    Chart.defaults.elements.line.borderWidth = 2;
+    Chart.defaults.elements.point.radius = 0;
+    Chart.defaults.elements.point.hoverRadius = 4;
+    Chart.defaults.elements.arc.borderWidth = 2;
+    Chart.defaults.elements.arc.borderColor = col.card;
+    Chart.defaults.interaction = { mode: 'index', intersect: false };
+    Chart.defaults.locale = 'tr-TR';
+  }
+  // Eksen ayarlari: x'te izgara yok, y'de ince kesikli cizgiler (shadcn gibi)
+  function chartAxes(col, opts) {
+    opts = opts || {};
+    return {
+      x: { stacked: !!opts.stacked, grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 12 } },
+      y: { stacked: !!opts.stacked, beginAtZero: true, grid: { color: alpha(col.muted, col.dark ? 0.18 : 0.22) }, border: { display: false, dash: [3, 3] },
+        ticks: { maxTicksLimit: 5, precision: 0, callback: opts.money ? function (v) { return formatMoney(v); } : undefined } }
+    };
+  }
+  function chart(el, config) {
+    if (typeof el === 'string') el = $(el);
+    if (!el) return Promise.resolve(null);
+    return loadChartLib().then(function (Chart) {
+      var old = charts.filter(function (c) { return c.el === el; })[0];
+      if (old) { old.chart.destroy(); charts.splice(charts.indexOf(old), 1); }
+      var col = chartColors();
+      chartDefaults(Chart, col);
+      var cfg = typeof config === 'function' ? config(col) : config;
+      var c = new Chart(el, cfg);
+      charts.push({ el: el, chart: c, config: config });
+      return c;
+    });
+  }
+  document.addEventListener('themechange', function () {
+    if (!window.Chart) return;
+    var list = charts.slice();
+    charts = [];
+    list.forEach(function (x) {
+      if (!document.body.contains(x.el)) { x.chart.destroy(); return; }
+      x.chart.destroy();
+      if (typeof x.config === 'function') chart(x.el, x.config);
+    });
+  });
+  // Gun listesi: son n gun (YYYY-MM-DD) ve kisa etiketleri
+  function lastDays(n) {
+    var out = [];
+    for (var i = n - 1; i >= 0; i--) {
+      var d = new Date(Date.now() - i * 86400000);
+      out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
+    }
+    return out;
+  }
+  function dayLabel(iso) {
+    var d = new Date(iso + (String(iso).length === 10 ? 'T12:00:00' : ''));
+    return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
   }
   function toggleTheme() {
     var t = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
@@ -339,33 +469,43 @@
   var EXTRA_MENU = [];
   function menuItems(me) {
     var c = me.can;
+    // Bayi katmani: tek bayi kullanan kurulumlarda (bayi modu kapali) merkez
+    // kullanicilarina gizlenir; bayi kullanicisi kendi sayfasini yine gorur.
+    var dealers = me.dealerMode !== false;
     var items = [
       { href: '/dashboard', icon: 'ti-layout-dashboard', text: 'Genel Bakış' },
+      { section: 'Ürün ve Fiyat' },
       c['product.view'] && { href: '/products', icon: 'ti-shopping-cart', text: 'Ürünler', match: /^\/products/ },
+      c['product.view'] && { href: '/stock', icon: 'ti-packages', text: 'Stok', match: /^\/stock/ },
+      c['design.view'] && { href: '/designs', icon: 'ti-palette', text: 'Şablonlar', match: /^\/designs/ },
+      { section: 'Etiketler' },
       c['label.send'] && { href: '/', icon: 'ti-send', text: 'Etiket Gönder' },
       c['audit.view'] && { href: '/updates', icon: 'ti-list-check', text: 'Güncellemeler', match: /^\/updates/ },
       c['device.view'] && { href: '/devices', icon: 'ti-tags', text: 'Etiketler', match: /^\/devices/ },
       c['gateway.view'] && { href: '/gateways', icon: 'ti-router', text: 'Gateway\'ler', match: /^\/gateways/ },
       c['firmware.manage'] && { href: '/firmware', icon: 'ti-cloud-upload', text: 'Firmware (OTA)', match: /^\/firmware/ },
       c['device.view'] && { href: '/rma', icon: 'ti-tool', text: 'Arıza / RMA', match: /^\/rma/ },
-      c['design.view'] && { href: '/designs', icon: 'ti-palette', text: 'Şablonlar', match: /^\/designs/ }
+      (c['integration.view'] || c['integration.manage']) && { section: 'Entegrasyon' },
+      c['integration.view'] && { href: '/integrations', icon: 'ti-plug-connected', text: 'ERP Bağlantıları', match: /^\/integrations/ },
+      c['integration.manage'] && { href: '/api-keys', icon: 'ti-key', text: 'API Anahtarları' }
     ];
     EXTRA_MENU.forEach(function (x) { if (!x.perm || c[x.perm]) items.push(x); });
     items.push(
       { section: 'Yönetim' },
-      c['dealer.view'] && { href: '/dealers', icon: 'ti-building-store', text: 'Bayiler', match: /^\/dealers/ },
+      c['dealer.view'] && dealers && { href: '/dealers', icon: 'ti-building-store', text: 'Bayiler', match: /^\/dealers/ },
       !c['dealer.view'] && me.dealerId && !me.tenantId && c['branch.view'] && { href: '/dealers/' + me.dealerId, icon: 'ti-building-store', text: 'Bayi Bilgilerim', match: /^\/dealers/ },
       c['tenant.view'] && !me.tenantId && { href: '/tenants', icon: 'ti-building-skyscraper', text: 'Firmalar (Müşteriler)', match: /^\/tenants/ },
       me.tenantId && c['branch.view'] && { href: '/tenants/' + me.tenantId, icon: 'ti-building-skyscraper', text: 'Firma Bilgilerim', match: /^\/tenants/ },
       c['branch.view'] && { href: '/branches', icon: 'ti-building', text: 'Şubeler', match: /^\/branches/ },
       c['user.view'] && { href: '/users', icon: 'ti-users', text: 'Kullanıcılar' },
       c['user.view'] && { href: '/roles', icon: 'ti-shield-lock', text: 'Roller ve İzinler' },
-      c['integration.manage'] && { href: '/api-keys', icon: 'ti-key', text: 'API Anahtarları' },
       c['inventory.manage'] && { href: '/inventory', icon: 'ti-barcode', text: 'Seri No Havuzu' },
       c['audit.view'] && { href: '/history', icon: 'ti-history', text: 'İşlem Geçmişi' },
       c['settings.manage'] && { href: '/settings', icon: 'ti-settings', text: 'Sistem Ayarları' }
     );
-    return items.filter(Boolean);
+    items = items.filter(Boolean);
+    // Altinda oge kalmayan bolum basliklarini at
+    return items.filter(function (it, i) { return !it.section || (items[i + 1] && !items[i + 1].section); });
   }
 
   // Ust seritler: musteri olarak giris (impersonation), sistem duyurusu.
@@ -421,10 +561,11 @@
     var themeIcon = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'ti-sun' : 'ti-moon';
 
     side.outerHTML =
-      '<aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">' +
+      '<aside class="navbar navbar-vertical navbar-expand-lg">' +
       '<div class="container-fluid">' +
       '<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu"><span class="navbar-toggler-icon"></span></button>' +
-      '<a href="/dashboard" class="navbar-brand navbar-brand-autodark px-2"><span class="brand-mark"><i class="ti ti-tags"></i></span>' + escapeHtml(me.companyName || 'E-Paper') + '</a>' +
+      '<a href="/dashboard" class="navbar-brand px-2"><span class="brand-mark"><i class="ti ti-tags"></i></span>' +
+      '<span class="brand-text"><span class="text-truncate">' + escapeHtml(me.companyName || 'E-Paper') + '</span><small>Elektronik raf etiketi</small></span></a>' +
       '<div class="navbar-nav flex-row d-lg-none">' +
       '<a href="#" class="nav-link px-2" data-theme-toggle title="Tema"><i class="ti ' + themeIcon + '"></i></a>' +
       '<a href="/profile" class="nav-link px-2" title="Profil"><span class="avatar avatar-sm bg-primary-lt">' + escapeHtml(initials) + '</span></a></div>' +
@@ -483,7 +624,7 @@
   });
 
   window.App = {
-    escapeHtml: escapeHtml, formatDate: formatDate, formatRelative: formatRelative, formatDuration: formatDuration,
+    escapeHtml: escapeHtml, formatDate: formatDate, formatRelative: formatRelative, formatUntil: formatUntil, formatDuration: formatDuration,
     apiRequest: apiRequest, fillSelect: fillSelect, formData: formData, fillForm: fillForm, qs: qs,
     STATUS_LABELS: STATUS_LABELS, ROLE_LABELS: ROLE_LABELS, AUDIT_LABELS: AUDIT_LABELS, JOB_STATUS: JOB_STATUS,
     jobBadge: jobBadge, batchProgress: batchProgress, roles: roles, isCentral: isCentral, EXTRA_MENU: EXTRA_MENU,
@@ -491,7 +632,9 @@
     statusBadge: statusBadge, roleBadge: roleBadge, activeBadge: activeBadge, emptyRow: emptyRow,
     toast: toast, dialog: dialog, confirm: confirmDialog, prompt: promptDialog, secret: secretDialog, copyText: copyText,
     showModal: showModal, hideModal: hideModal, setBusy: setBusy, showMsg: showMsg, hideMsg: hideMsg,
-    setTheme: setTheme, meReady: meReady
+    setTheme: setTheme, meReady: meReady,
+    chart: chart, chartAxes: chartAxes, alpha: alpha, lastDays: lastDays, dayLabel: dayLabel,
+    formatNumber: formatNumber, formatMoney: formatMoney
   };
   // Eski sayfa kodlariyla uyumluluk (etiket editoru).
   window.escapeHtml = escapeHtml;

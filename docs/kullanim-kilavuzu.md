@@ -478,3 +478,106 @@ kaybolursa sahadaki gateway'ler yeni sürümleri kabul etmez.
   yüklenmeli (bölüm tablosu ve imza anahtarı); sonraki sürümler panelden OTA ile gider.
 - Etiket tarafı protokolü: [docs/esl-komutlari.md](esl-komutlari.md). STM32 yazılımı güncellenene
   kadar komutlar "iletildi" olarak döner ama pil / sıcaklık bilgisi gelmez.
+
+---
+
+## 6. Stok ve ERP bağlantıları (Doküman §3.3, §11)
+
+### 6.1 Organizasyon: bayi katmanı isteğe bağlı
+Ürünü doğrudan müşteri firmalara satıyorsanız bayi katmanına gerek yoktur. **Sistem Ayarları →
+Organizasyon → Bayi katmanını kullan** kapalıyken yapı **Merkez → Firma → Şube** olur:
+
+- menüde *Bayiler* görünmez, firmalar listesinde bayi sütunu gizlenir;
+- yeni firmalar otomatik olarak merkeze ("Merkez" bayisi) bağlanır;
+- veritabanındaki bayi kayıtları silinmez; anahtar açılınca her şey geri gelir.
+
+Yeni kurulumlarda anahtar kapalı gelir. Birden fazla bayisi olan eski kurulumlarda açık kalır.
+
+### 6.2 ERP bağlantısı ekleme
+**Entegrasyon → ERP Bağlantıları → Yeni bağlantı.**
+
+1. ERP türünü seçin: **Logo Tiger / Go, Mikro, Netsis, Genel REST / JSON** veya
+   **API ile gönderim (push)**. (Süper admin ayrıca *Demo ERP* görür.)
+2. Veri adresini (ERP'nin REST servisi veya mağazadaki yerel köprü), kayıt yolunu
+   (`data.items` gibi), kimlik başlığını ve zamanlamayı girin. Kimlik değeri şifreli saklanır.
+3. Neler eşitlensin: ürün bilgileri, fiyatlar, şube stokları, yeni ürünleri ekle, değişen
+   etiketleri gönder.
+4. *Alan eşlemesi* bölümünde ERP sütun adları hazır gelir (Logo: `CODE`, `NAME`, `PRICE`,
+   `INVENNO`, `ONHAND`...). ERP'niz farklı sütun kullanıyorsa buradan değiştirin.
+5. **Oluştur ve test et**: panel ERP'den veri çeker ama **hiçbir şey yazmaz**. Kaç kayıt
+   geldiğini, örnek satırları ve ambar/depo kodlarının hangi şubeyle eşleştiğini gösterir.
+6. **İlk eşitlemeyi çalıştır.**
+
+**Şube eşleşmesi:** ERP'deki ambar / depo numarası şubenin **ERP kodu** alanıyla eşleşir (yoksa
+şube kodu, sonra şube adı denenir). Bağlantı detayındaki *Şube eşleşmesi* sekmesinden ERP
+kodları doğrudan girilebilir. Eşleşmeyen ambarın satırları çalışmanın hata listesine düşer;
+diğer satırlar yine işlenir (durum: *Kısmi*).
+
+### 6.3 Bağlantı detayı
+- Üstte son çalışma, sonraki çalışma, başarı oranı ve son alınan ürün sayısı.
+- **Çalışma geçmişi grafiği**: her çalışmada kaç fiyat, stok ve yeni ürün değişti. Çubuğa
+  tıklayınca o çalışma açılır.
+- **Çalışmalar** tablosu: tetikleyen (elle, zamanlanmış, API), durum, sayılar, kuyruğa alınan
+  etiket sayısı (toplu işe bağlantı), süre.
+- **Çalışma detayı**: alınan satır, ürün, yeni/güncellenen ürün, fiyat ve stok değişikliği,
+  kuyruğa alınan etiket ve hata sayıları; **değişiklik listesi** (ürün, alan, şube, eski → yeni
+  değer, alana göre süzme ve arama) ve hata listesi.
+- **Ayarlar**: ad, zamanlama, adres, kimlik, eşitleme seçenekleri, etkin/pasif, alan eşlemesi,
+  silme. Bağlantı silinince ürünler, fiyatlar ve stoklar yerinde kalır.
+- *push* türünde **ERP'den gönderim** sekmesi: API anahtarı adımları ve kopyalanabilir örnek
+  istek.
+
+### 6.4 Stok ekranı
+**Ürün ve Fiyat → Stok.** Merkez kullanıcıları sağ üstten firmayı, çok şubeli firmalar şubeyi
+seçer. Şube kullanıcısı yalnızca kendi şubesini görür.
+
+- **Kartlar**: izlenen ürün, tükenen (stok 0 veya altı), kritik seviyede (kritik stok sınırında
+  veya altında), satış ve maliyet fiyatıyla stok değeri. Tükenen / kritik kartına tıklamak
+  listeyi süzer.
+- **Stok hareketi**: son 30 günün çıkış (satış) ve giriş (mal kabul) miktarları.
+- **Stok durumu**: tükendi / kritik / yeterli / takipsiz dağılımı.
+- **Şubeler**: şube başına tükenen, kritik, yeterli ürün sayısı ve stok değeri. Şube adına
+  tıklayınca o şubeye geçilir.
+- **Kritik ürünler**: önce tükenenler, sonra kritik sınıra en yakın olanlar.
+- **Liste**: ürün × şube tablosu (6 şubeye kadar her şube ayrı sütun; daha fazlasında toplam).
+  Durum (Sorunlu, Tükenen, Kritik, Yeterli, Takipsiz), kategori, arama ve sıralama. **CSV** ile
+  dışa aktarılır.
+- **Ürün stok detayı** (satıra tıklayın): şube stokları, kritik sınır, son 30 günlük şube
+  grafiği ve hareket listesi (ERP, Excel, API, elle düzeltme). Ürün düzenleme yetkisi olan
+  kullanıcı sayım farkını buradan düzeltir (işlem kaydına *Stok elle düzeltildi* düşer). ERP
+  bağlantısı açıksa bir sonraki eşitlemede ERP'deki değer yazılır.
+- Firmada ERP bağlantısı varsa üstte son eşitleme bilgisi ve **Şimdi eşitle** düğmesi görünür.
+
+Stok Excel aktarımı ve API ile de gelir: şube satırında (`branchCode` dolu) `stockQty` ve
+`minStock` o şubenin stoğuna yazılır, ürün toplamı şubelerden hesaplanır.
+
+### 6.5 Genel bakış ve güncellemeler
+- **Genel Bakış**: 24 saatlik başarı oranı, son 14 günün etiket güncellemeleri grafiği, gateway
+  durumu, stok uyarıları, etiket sağlığı (son gönderim, pil, bağlantı) ve son ERP eşitlemeleri.
+- **Güncellemeler**: günlük gönderim grafiği, son 7 günün başarı oranı ve ortalama tamamlanma
+  süresi; toplu işler *Devam eden / Sorunlu / ERP* olarak süzülür.
+- **Toplu iş detayı**: gateway dağılımı, sık görülen hatalar (mesaja göre gruplanmış) ve seri
+  no / etiket / ürün araması.
+
+### 6.6 Demo ortamı
+**Sistem Ayarları → Demo ortamı → Demo kur** (süper admin). Kurulan:
+
+- *Demo Market A.Ş.*: 3 bölge, 3 şube (Kadıköy, Beşiktaş, Çankaya; ERP kodları 1, 2, 3), reyonlar;
+- 60 market ürünü, şube bazında fiyat ve stok, 30 günlük stok geçmişi;
+- *Demo ERP* bağlantısı: 10 dakikada bir satış, mal kabul, fiyat değişimi ve indirim üretir;
+- 3 sanal gateway ve 54 etiket: sunucu kendi WebSocket ucuna gerçek bir gateway gibi bağlanır,
+  etiket gönderimleri gerçekten kuyruktan geçer (%95 başarı);
+- firma yöneticisi ve Kadıköy şube müdürü. **Şifre yalnızca kurulumda bir kez gösterilir.**
+
+**Kaldır** düğmesi demo firmayı tüm verisiyle siler; diğer firmalara dokunmaz.
+
+### Test adımları
+1. Süper admin: Sistem Ayarları → Demo kur. Gösterilen firma yöneticisi bilgisini not alın.
+2. Firma yöneticisiyle girin: Genel Bakış'ta grafikler, stok uyarıları ve ERP eşitlemeleri dolu.
+3. Stok: *Tükenen* kartına tıklayın, liste süzülür. Bir ürünü açın, Kadıköy stoğunu değiştirip ✓.
+   Hareketlerde *Elle düzeltme* görünür.
+4. ERP Bağlantıları → Demo ERP → **Şimdi eşitle**. Çalışma detayında fiyat ve stok değişiklikleri
+   listelenir; *Etiket gönderimini aç* ile toplu işe geçin.
+5. Kadıköy şube müdürüyle girin: Stok ekranında yalnızca Kadıköy görünür.
+6. Sistem Ayarları → *Bayi katmanını kullan*'ı açıp kapatın; menüde Bayiler görünür / gizlenir.
+7. Açık / koyu tema: sol alttaki ay / güneş düğmesi. Tüm grafikler temaya göre yeniden çizilir.
