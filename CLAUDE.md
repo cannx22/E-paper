@@ -105,7 +105,11 @@ set DATABASE_URL=postgres://postgres:sifre@localhost:5432/etiket
 set ADMIN_EMAIL=admin@ornek.com
 set ADMIN_PASSWORD=Admin12345
 npm start            # http://localhost:3000
+npm run demo         # PostgreSQL kurmadan: gomulu veritabani + demo verisi, http://localhost:3000
 ```
+
+`npm run demo` veriyi `server/demo-data/` altında saklar (git'e girmez), giriş bilgilerini
+ekrana ve `demo-data/giris-bilgileri.txt`'ye yazar. `-- --reset` baştan kurar.
 
 Bu Windows makinede PlatformIO, Docker ve PostgreSQL PATH'te değil (git PATH'te):
 

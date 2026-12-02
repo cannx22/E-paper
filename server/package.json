@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
-    "screens": "node test/screens.js"
+    "screens": "node test/screens.js",
+    "demo": "node scripts/demo-local.js"
   },
   "engines": {
     "node": ">=20"
