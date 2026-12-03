@@ -52,16 +52,27 @@ test('bayi modu kapali: firma bayi secmeden acilir', async () => {
   ok(await S.firma.post('/api/branches', { name: 'Bornova', code: 'BRN', erp_code: '2' }), 'sube 2');
 });
 
-test('demo kurulumu: firma, subeler, urunler, stok, etiketler, sanal gateway', async () => {
+test('demo kurulumu: 3 firma, 5 sube, urunler, stok, etiketler, sanal gateway', async () => {
   const r = ok(await h.admin.post('/api/demo', {}), 'demo');
-  assert.equal(r.users.length, 2);
+  assert.equal(r.tenants.length, 3, '3 demo firma');
+  assert.ok(r.tenants.every((t) => t.branches === 5), 'her firmada 5 sube');
+  assert.equal(r.users.length, 21);
+  assert.equal(r.users[0].email, 'demo.yonetici@demo.local');
+  assert.equal(r.users[1].email, 'demo.kadikoy@demo.local');
   S.demo = r;
   const state = ok(await h.admin.get('/api/demo'), 'demo state');
   assert.equal(state.installed.tenantId, r.tenantId);
+  assert.equal(state.installed.tenants.length, 3);
+  for (const t of r.tenants.slice(1)) {
+    const s2 = ok(await h.admin.get('/api/stock/summary?tenantId=' + t.id), 'summary ' + t.name);
+    assert.equal(s2.branches.length, 5);
+    assert.ok(s2.kpi.products >= 40, t.name + ' urunleri geldi');
+    assert.ok(s2.kpi.out >= 1, t.name + ' stokta olmayan urun var');
+  }
   const sum = ok(await h.admin.get('/api/stock/summary?tenantId=' + r.tenantId), 'summary');
   assert.equal(sum.mode, 'branch');
-  assert.equal(sum.branches.length, 3);
-  assert.ok(sum.kpi.products >= 60, 'urunler geldi');
+  assert.equal(sum.branches.length, 5);
+  assert.ok(sum.kpi.products >= 80, 'urunler geldi');
   assert.ok(sum.kpi.out >= 1, 'stokta olmayan urun var ' + JSON.stringify(sum.kpi) + JSON.stringify(sum.critical.slice(0, 3)));
   assert.ok(sum.kpi.value_retail > 0);
   assert.equal(sum.movement.length, 30);
@@ -70,7 +81,7 @@ test('demo kurulumu: firma, subeler, urunler, stok, etiketler, sanal gateway', a
   // Sanal gateway'ler baglanip ilk etiket yuklemesini tamamlar
   await until(async () => {
     const gws = ok(await h.admin.get('/api/gateways'), 'gws');
-    return gws.filter((g) => /^DE00000000A/.test(g.id) && g.status === 'active').length === 3;
+    return gws.filter((g) => /^DE0000000[1-3]A[1-5]$/.test(g.id) && g.status === 'active').length === 15;
   });
   const batch = await until(async () => {
     const b = ok(await h.admin.get('/api/updates/batches/' + r.batchId), 'batch');
@@ -97,8 +108,8 @@ test('demo ERP elle calisir; degisiklikler ve stok gecmisi kaydedilir', async ()
 test('stok listesi: filtre, arama, urun detayi ve elle duzeltme', async () => {
   const t = S.demo.tenantId;
   const all = ok(await h.admin.get(`/api/stock?tenantId=${t}&limit=500`), 'stock');
-  assert.ok(all.total >= 60);
-  assert.equal(all.items[0].branches.length, 3);
+  assert.ok(all.total >= 80);
+  assert.equal(all.items[0].branches.length, 5);
   const out = ok(await h.admin.get(`/api/stock?tenantId=${t}&status=out`), 'out');
   assert.ok(out.items.every((x) => x.status === 'out'));
   const q = ok(await h.admin.get(`/api/stock?tenantId=${t}&q=MNV-001`), 'q');
@@ -188,5 +199,5 @@ test('demo silinir', async () => {
   const state = ok(await h.admin.get('/api/demo'), 'state');
   assert.equal(state.installed, null);
   const tenants = ok(await h.admin.get('/api/tenants'), 'tenants');
-  assert.ok(!(tenants.items || tenants).some((t) => t.name === 'Demo Market A.Ş.'));
+  assert.ok(!(tenants.items || tenants).some((t) => /^Demo (Market|Yapı Market|Elektronik)/.test(t.name)));
 });

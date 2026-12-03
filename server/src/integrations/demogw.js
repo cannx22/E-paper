@@ -1,7 +1,7 @@
 // Demo icin sanal gateway'ler. Sunucu kendi WebSocket ucuna (ws://127.0.0.1)
 // gercek bir ESP32 gibi baglanir: telemetri yollar, etiket gonderimlerini ve
 // komutlari cevaplar (%95 basari). Sadece demo kuruluysa calisir; gercek
-// gateway'lerle karismaz (kimlikleri DE00000000A*, anahtarlari demoya ozel).
+// gateway'lerle karismaz (kimlikleri DE0000000<firma>A<sube>, anahtarlari demoya ozel).
 const WebSocket = require('ws');
 const settings = require('../settings');
 
@@ -9,6 +9,9 @@ let port = null;
 let sockets = new Map();
 let stopped = true;
 const telemetryTimers = new Map();
+// Uyari ekranlari icin hep dusuk pil / zayif sinyal bildiren etiketler
+let weakBattery = new Set();
+let weakLink = new Set();
 
 function rand(a, b) { return a + Math.random() * (b - a); }
 
@@ -29,7 +32,8 @@ function connect(id, secret) {
       const ok = Math.random() < 0.95;
       send({ type: 'result', reqId: msg.reqId, ok, message: ok ? 'OK' : 'MAX_RT: etiket karşılık vermedi' });
       if (ok && msg.serial) {
-        send({ type: 'device_telemetry', serial: msg.serial, quality: Math.round(rand(65, 100)), batteryMv: Math.round(rand(2750, 3000)), temp: Math.round(rand(20, 25)), fw: '1.4.2', page: msg.page || 1 });
+        send({ type: 'device_telemetry', serial: msg.serial, quality: weakLink.has(msg.serial) ? Math.round(rand(22, 32)) : Math.round(rand(65, 100)),
+          batteryMv: weakBattery.has(msg.serial) ? Math.round(rand(2360, 2400)) : Math.round(rand(2750, 3000)), temp: Math.round(rand(20, 25)), fw: '1.4.2', page: msg.page || 1 });
       }
     }, Math.round(rand(250, 900)));
   };
@@ -52,7 +56,7 @@ function connect(id, secret) {
     else if (msg.type === 'device_cmd') {
       send({ type: 'ack', reqId: msg.reqId });
       setTimeout(() => send({ type: 'result', reqId: msg.reqId, ok: true, message: 'OK',
-        info: { quality: Math.round(rand(70, 100)), batteryMv: Math.round(rand(2750, 3000)), temp: 22, fw: '1.4.2', page: 1 } }), 300);
+        info: { quality: weakLink.has(msg.serial) ? 28 : Math.round(rand(70, 100)), batteryMv: weakBattery.has(msg.serial) ? 2380 : Math.round(rand(2750, 3000)), temp: 22, fw: '1.4.2', page: 1 } }), 300);
     } else if (msg.type === 'log_request') {
       send({ type: 'log', reqId: msg.reqId, lines: ['[demo] sanal gateway', '[nrf] kanal 40, 250 kbps', '[ws] sunucuya bagli'] });
     } else if (msg.type === 'diag') {
@@ -74,6 +78,8 @@ async function start(listenPort) {
   const s = await settings.get('demo');
   if (!s || !s.gateways || !s.salt) return;
   stopped = false;
+  weakBattery = new Set((s.weak && s.weak.battery) || []);
+  weakLink = new Set((s.weak && s.weak.link) || []);
   const { demoSecret } = require('./demo');
   for (const id of s.gateways) if (!sockets.has(id)) connect(id, demoSecret(s.salt, id));
 }

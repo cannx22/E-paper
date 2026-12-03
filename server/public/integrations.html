@@ -212,7 +212,7 @@ function pickType(t) {
   f.scheduleMinutes.closest('.col-md-6').hidden = t === 'push';
   $('presetHint').innerHTML = t === 'push'
     ? '<i class="ti ti-info-circle me-1"></i>ERP tarafındaki betik <span class="mono">PUT /api/products/bulk</span> ile ürün, fiyat ve şube stoklarını gönderir. Oluşturduktan sonra örnek istek ve API anahtarı adımları gösterilir.'
-    : t === 'demo' ? '<i class="ti ti-info-circle me-1"></i>Demo ERP gerçek bir sisteme bağlanmaz; her çalışmada satış, mal kabul ve fiyat değişimi üretir. Şubelerin ERP kodları 1, 2, 3 olmalıdır.'
+    : t === 'demo' ? '<i class="ti ti-info-circle me-1"></i>Demo ERP gerçek bir sisteme bağlanmaz; her çalışmada satış, mal kabul ve fiyat değişimi üretir. Şubelerin ERP kodları 1, 2, 3, 4, 5 olmalıdır.'
       : '<i class="ti ti-info-circle me-1"></i>' + e(preset.hint || '');
   f.authHeader.value = 'Authorization';
   $('mapGrid').innerHTML = meta.fields.map(function (k) {

@@ -562,14 +562,23 @@ Stok Excel aktarımı ve API ile de gelir: şube satırında (`branchCode` dolu)
 ### 6.6 Demo ortamı
 **Sistem Ayarları → Demo ortamı → Demo kur** (süper admin). Kurulan:
 
-- *Demo Market A.Ş.*: 3 bölge, 3 şube (Kadıköy, Beşiktaş, Çankaya; ERP kodları 1, 2, 3), reyonlar;
-- 60 market ürünü, şube bazında fiyat ve stok, 30 günlük stok geçmişi;
-- *Demo ERP* bağlantısı: 10 dakikada bir satış, mal kabul, fiyat değişimi ve indirim üretir;
-- 3 sanal gateway ve 54 etiket: sunucu kendi WebSocket ucuna gerçek bir gateway gibi bağlanır,
-  etiket gönderimleri gerçekten kuyruktan geçer (%95 başarı);
-- firma yöneticisi ve Kadıköy şube müdürü. **Şifre yalnızca kurulumda bir kez gösterilir.**
+| Firma | Şubeler (ERP kodu 1–5) | Ürün | Etiket |
+|---|---|---|---|
+| *Demo Market A.Ş.* | Kadıköy, Beşiktaş, Çankaya, Bornova, Nilüfer | 84 (manav, süt, şarküteri, et, fırın, kuru gıda, içecek, temizlik, bebek…) | 120 |
+| *Demo Yapı Market Ltd.* | Ümraniye, Bağcılar, Keçiören, Karşıyaka, Muratpaşa | 49 (boya, el aletleri, elektrik, tesisat, bahçe, zemin…) | 100 |
+| *Demo Elektronik A.Ş.* | Ataşehir, Bakırköy, Yenimahalle, Konak, Seyhan | 46 (telefon, bilgisayar, TV, beyaz eşya, küçük ev aletleri, oyun…) | 80 |
 
-**Kaldır** düğmesi demo firmayı tüm verisiyle siler; diğer firmalara dokunmaz.
+Her firmada:
+- bölgeler (Marmara, İç Anadolu, Ege, Akdeniz) ve her şubede ürün kategorilerine göre reyonlar;
+- şube bazında fiyat ve stok (büyük şubede daha çok stok), birkaç tükenen / kritik ürün, 30 günlük stok geçmişi;
+- *Demo ERP* bağlantısı: 10 dakikada bir satış, mal kabul, fiyat değişimi ve indirim üretir;
+- her şubede bir sanal gateway (toplam 15): sunucu kendi WebSocket ucuna gerçek bir gateway gibi
+  bağlanır, etiket gönderimleri gerçekten kuyruktan geçer (%95 başarı); birkaç etikette düşük pil / zayıf sinyal;
+- kullanıcılar: firma yöneticisi (`<firma>.yonetici@demo.local`), fiyat yöneticisi (`<firma>.fiyat@demo.local`)
+  ve her şubeye şube müdürü (`<firma>.<şube>@demo.local`, ör. `demo.kadikoy`, `yapi.umraniye`,
+  `elektronik.atasehir`). Hepsinin şifresi aynıdır. **Şifre yalnızca kurulumda bir kez gösterilir.**
+
+**Kaldır** düğmesi üç demo firmayı tüm verisiyle siler; diğer firmalara dokunmaz.
 
 ### Test adımları
 1. Süper admin: Sistem Ayarları → Demo kur. Gösterilen firma yöneticisi bilgisini not alın.

@@ -284,6 +284,16 @@ async function seedC(h, ids) {
     await shoot(sube.email, sube.password, [['d20-sube-stock', '/stock', async () => { await wait(1500); }], ['d21-sube-dashboard', '/dashboard', async () => { await wait(1500); }]], { theme: 'dark' });
     await shoot('admin@test.local', 'Admin12345', [['d30-admin-settings', '/settings', async (p) => { await wait(1000); await p.evaluate(() => document.getElementById('demoCard').scrollIntoView()); await wait(300); }],
       ['d31-admin-dashboard', '/dashboard', async () => { await wait(1500); }], ['d32-admin-stock', '/stock', async () => { await wait(1500); }], ['d33-admin-tenants', '/tenants']], { theme: 'light' });
+    for (const [k, key] of [['50', 'yapi'], ['60', 'elektronik']]) {
+      const u = demo.users.find((x) => x.email === key + '.yonetici@demo.local');
+      await shoot(u.email, u.password, [
+        ['d' + k + '-' + key + '-dashboard', '/dashboard', async () => { await wait(1500); }],
+        ['d' + (+k + 1) + '-' + key + '-stock', '/stock', async () => { await wait(1500); }],
+        ['d' + (+k + 2) + '-' + key + '-products', '/products', async () => { await wait(1200); }],
+        ['d' + (+k + 3) + '-' + key + '-branches', '/branches', async () => { await wait(1200); }],
+        ['d' + (+k + 4) + '-' + key + '-devices', '/devices', async () => { await wait(1500); }],
+      ], { allow4xx: false, theme: 'dark' });
+    }
     await shoot(yon.email, yon.password, [['d40-mobile-stock', '/stock', async () => { await wait(1500); }], ['d41-mobile-dashboard', '/dashboard', async () => { await wait(1500); }]], { width: 390, height: 844, theme: 'dark' });
   }
   for (const g of C.fakes) await g.close();

@@ -155,17 +155,18 @@ function loadDemo(){
     var d = r.installed, box = document.getElementById('demoBody');
     if (!d) {
       box.innerHTML = '<div class="row g-3 align-items-center"><div class="col-md">' +
-        '<ul class="small text-secondary mb-0 ps-3"><li><b>Demo Market A.Ş.</b>: 3 bölge, 3 şube (Kadıköy, Beşiktaş, Çankaya), reyonlar</li>' +
-        '<li>60 market ürünü, şube bazında fiyat ve stok, 30 günlük stok geçmişi</li>' +
-        '<li>Demo ERP bağlantısı (10 dakikada bir satış, mal kabul ve fiyat değişimi üretir)</li>' +
-        '<li>3 sanal gateway, 54 etiket; etiket gönderimleri gerçekten kuyruktan geçer</li>' +
-        '<li>Firma yöneticisi ve Kadıköy şube kullanıcısı</li></ul></div>' +
+        '<ul class="small text-secondary mb-0 ps-3"><li>3 firma: <b>Demo Market A.Ş.</b> (84 ürün), <b>Demo Yapı Market Ltd.</b> (49 ürün), <b>Demo Elektronik A.Ş.</b> (46 ürün)</li>' +
+        '<li>Her firmada 5 şube (İstanbul, Ankara, İzmir, Bursa/Antalya/Adana), bölgeler ve kategoriye göre reyonlar</li>' +
+        '<li>Şube bazında fiyat ve stok, kritik/tükenen ürünler, 30 günlük stok geçmişi</li>' +
+        '<li>Her firmaya bir Demo ERP bağlantısı (10 dakikada bir satış, mal kabul ve fiyat değişimi üretir)</li>' +
+        '<li>15 sanal gateway, 300 etiket; etiket gönderimleri gerçekten kuyruktan geçer</li>' +
+        '<li>Her firmada firma yöneticisi, fiyat yöneticisi ve her şubeye şube müdürü (21 kullanıcı)</li></ul></div>' +
         '<div class="col-md-auto"><button class="btn btn-primary" id="demoInstall"><i class="ti ti-sparkles me-1"></i>Demo kur</button></div></div>';
       document.getElementById('demoInstall').onclick = function(){
         var b = this; App.setBusy(b, true);
         App.apiRequest('POST', '/api/demo', {}).then(function(res){
           App.dialog({ title: 'Demo kuruldu', okText: 'Tamam', html:
-            '<p>Demo firma hazır. Giriş bilgileri <b>yalnızca şimdi</b> gösterilir:</p><div class="border rounded-3 overflow-hidden"><table class="table table-sm mb-0">' +
+            '<p>Demo firmalar hazır. Giriş bilgileri <b>yalnızca şimdi</b> gösterilir (tüm kullanıcıların şifresi aynıdır):</p><div class="border rounded-3 overflow-auto" style="max-height:50vh"><table class="table table-sm mb-0">' +
             res.users.map(function(u){ return '<tr><td class="text-secondary">' + e(u.label) + '</td><td class="mono">' + e(u.email) + '</td><td class="mono">' + e(u.password) + '</td></tr>'; }).join('') +
             '</table></div><div class="form-hint mt-2">İlk etiket gönderimi kuyruğa alındı; sanal gateway\'ler birkaç saniye içinde bağlanır.</div>',
             onOk: function(){ return true; } }).then(function(){ location.href = '/stock'; });
@@ -174,12 +175,15 @@ function loadDemo(){
       };
     } else {
       box.innerHTML = '<div class="d-flex flex-wrap gap-3 align-items-center"><span class="pill ok"><span class="dot"></span>Kurulu</span>' +
-        '<div class="min-w-0"><div class="fw-medium">' + e(d.tenantName) + '</div><div class="small text-secondary">' + (d.gateways || []).length + ' sanal gateway · Demo ERP</div></div>' +
-        '<div class="ms-auto btn-list"><a class="btn" href="/tenants/' + d.tenantId + '">Firma</a><a class="btn" href="/stock">Stok</a>' +
-        (d.integrationId ? '<a class="btn" href="/integrations/' + d.integrationId + '">Demo ERP</a>' : '') +
-        '<button class="btn btn-ghost-danger text-danger" id="demoRemove"><i class="ti ti-trash me-1"></i>Kaldır</button></div></div>';
+        '<div class="min-w-0"><div class="fw-medium">' + (d.tenants || []).length + ' demo firma</div><div class="small text-secondary">' + (d.gateways || []).length + ' sanal gateway · her firmada Demo ERP</div></div>' +
+        '<div class="ms-auto btn-list"><a class="btn" href="/tenants">Firmalar</a><a class="btn" href="/stock">Stok</a>' +
+        '<button class="btn btn-ghost-danger text-danger" id="demoRemove"><i class="ti ti-trash me-1"></i>Kaldır</button></div></div>' +
+        '<div class="border rounded-3 overflow-hidden mt-3"><table class="table table-sm table-vcenter mb-0">' +
+        (d.tenants || []).map(function(t){ return '<tr><td class="fw-medium">' + e(t.name) + '</td><td class="text-end"><div class="btn-list justify-content-end">' +
+          '<a class="btn btn-sm" href="/tenants/' + t.id + '">Firma</a>' + (t.integrationId ? '<a class="btn btn-sm" href="/integrations/' + t.integrationId + '">Demo ERP</a>' : '') + '</div></td></tr>'; }).join('') +
+        '</table></div>';
       document.getElementById('demoRemove').onclick = function(){
-        App.confirm('Demo firma; şubeleri, ürünleri, etiketleri, sanal gateway\'leri ve kullanıcılarıyla birlikte silinir.', { title: 'Demo kaldırılsın mı?', okText: 'Kaldır', danger: true }).then(function(ok){
+        App.confirm('Demo firmalar; şubeleri, ürünleri, etiketleri, sanal gateway\'leri ve kullanıcılarıyla birlikte silinir.', { title: 'Demo kaldırılsın mı?', okText: 'Kaldır', danger: true }).then(function(ok){
           if (!ok) return;
           App.apiRequest('DELETE', '/api/demo').then(function(){ App.toast('Demo kaldırıldı.'); loadDemo(); }).catch(function(err){ App.toast(err.message, 'danger'); });
         });
